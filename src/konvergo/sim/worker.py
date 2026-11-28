@@ -27,6 +27,14 @@ def run_job(job_path: Path) -> int:
             save_mesh_preview(Path(job["step"]), float(job["size"]), Path(job["out"]), say)
             print("DONE", flush=True)
             return 0
+        if job["study"].get("type") == "fluide":
+            from konvergo.cfd import run_cfd_study, save_cfd
+
+            res = run_cfd_study(Path(job["step"]), job["study"], say)
+            res["study"] = job["study"]
+            save_cfd(res, Path(job["out"]))
+            print("DONE", flush=True)
+            return 0
         res = run_study(Path(job["step"]), job["study"], job["material"], say)
         save_result(res, Path(job["out"]))
     except (StudyError, ValueError) as exc:

@@ -118,6 +118,7 @@ class Viewer3D(QWidget):
         self._mech = None
         self._frame = 0
         self._mech_items: dict = {}
+        self._paths: list = []  # trajectoires d'usinage affichées sur la pièce : (points N×3, rapide ?)
         self.message = ""
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -158,8 +159,13 @@ class Viewer3D(QWidget):
         if reframe:
             self.view_iso()
 
+    def set_toolpaths(self, paths: list) -> None:
+        self._paths = paths
+        self._redraw()
+
     def set_shape(self, shape, reframe: bool = False) -> None:
         self.mode, self._lathe = "model", False
+        self._paths = []
         self._stock, self._mesh, self._pick_edges, self.message = None, None, [], ""
         if shape is not None:
             try:
@@ -254,6 +260,13 @@ class Viewer3D(QWidget):
                 pl = min(self._pick_edges, key=lambda pe: np.linalg.norm(np.array(pe[1]) - np.array(mid)))[0]
                 self._add(gl.GLLinePlotItem(pos=np.repeat(self._map(pl), 2, axis=0)[1:-1], color=(0.95, 0.40, 0.10, 1),
                                             width=4, mode="lines", antialias=True, glOptions="opaque"))
+        if self._paths:
+            for rapid in (False, True):
+                segs = [np.repeat(pts, 2, axis=0)[1:-1] for pts, rp in self._paths if rp == rapid and len(pts) > 1]
+                if segs:
+                    color = (0.80, 0.15, 0.10, 0.55) if rapid else (0.0, 0.47, 0.83, 1.0)
+                    self._add(gl.GLLinePlotItem(pos=np.vstack(segs), color=color, width=1.0 if rapid else 1.4,
+                                                mode="lines", antialias=True))
         if self._stock is not None:
             r, z0, z1 = self._stock
             if self.show_stock:

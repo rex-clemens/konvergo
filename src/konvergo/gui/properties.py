@@ -38,9 +38,10 @@ class FeatureEditor(QWidget):
     changed = Signal()
     pick_requested = Signal(bool)  # sélection d'arêtes à la souris activée / désactivée
 
-    def __init__(self, feature: Feature, ftype: FeatureType, status: str = "", parent=None):
+    def __init__(self, feature: Feature, ftype: FeatureType, status: str = "", parent=None, env: dict | None = None):
         super().__init__(parent)
         self.feature, self.ftype = feature, ftype
+        self.env = env or {}
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(450)  # on attend la fin de la frappe avant de reconstruire
@@ -64,6 +65,14 @@ class FeatureEditor(QWidget):
         lay.addLayout(form)
         lay.addWidget(_help("Les valeurs numériques acceptent des expressions des paramètres, ex. « L/2 - a »."))
         lay.addStretch(1)
+
+    def _open_sketcher(self, editor) -> None:
+        from konvergo.gui.sketcher import SketchDialog
+
+        plane = str(self.feature.params.get("plane", "XY"))
+        dlg = SketchDialog(editor.toPlainText(), self.env, plane, self)
+        if dlg.exec():
+            editor.setPlainText(dlg.text())  # déclenche la mise à jour de la fonction
 
     def _pick_toggled(self, on: bool) -> None:
         if on and self.feature.params.get("edges") != "sélection manuelle":
@@ -131,6 +140,10 @@ class FeatureEditor(QWidget):
             w.setMinimumHeight(90)
             w.textChanged.connect(lambda k=f.name, ed=w: self._set(k, ed.toPlainText()))
             v.addWidget(w)
+            draw = QPushButton("Esquisser…")
+            draw.setToolTip("Ouvrir l'esquisseur graphique")
+            draw.clicked.connect(lambda _=False, ed=w: self._open_sketcher(ed))
+            v.addWidget(draw)
             if f.help:
                 v.addWidget(_help(f.help))
             return box
@@ -394,6 +407,9 @@ class StudyEditor(QWidget):
         kind = QLabel(STUDY_TYPES.get(study.get("type", "statique"), ""))
         kind.setWordWrap(True)
         form.addRow("Type", kind)
+        if study.get("type") == "fluide":
+            self._cfd_form(form, lay, result_text)
+            return
         mesh = study.setdefault("mesh", {})
         size = QDoubleSpinBox()
         size.setRange(0, 1000)
@@ -442,6 +458,46 @@ class StudyEditor(QWidget):
         kinds = LOAD_KINDS[study.get("type", "statique")]
         lay.addWidget(_help("<br>".join(f"<b>{k}</b> : {LOAD_HELP[k]}" for k in kinds)
                             + "<br><b>Cibles</b> : " + ", ".join(TARGETS) + ", surfaces:1,2"))
+        run = QPushButton("Lancer le calcul (F9)")
+        run.clicked.connect(self.run_requested)
+        lay.addWidget(run)
+        if result_text:
+            res = QLabel(result_text)
+            res.setWordWrap(True)
+            res.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(res)
+        lay.addStretch(1)
+        self._loading = False
+
+    def _cfd_form(self, form, lay, result_text: str) -> None:
+        from konvergo.cfd import FLUIDS
+
+        st = self.study
+        fluid = QComboBox()
+        for key, f in FLUIDS.items():
+            fluid.addItem(f["label"], key)
+        fluid.setCurrentIndex(max(fluid.findData(st.get("fluid", "air")), 0))
+        fluid.currentIndexChanged.connect(lambda _i: self._set("fluid", fluid.currentData()))
+        form.addRow("Fluide", fluid)
+        for key, label, lo, hi, dec, suffix, default in (
+                ("velocity", "Vitesse d'entrée", 0.001, 50, 3, " m/s", 0.5),
+                ("T_in", "Température du fluide", -50, 500, 1, " °C", 20.0),
+                ("T_wall", "Température de la pièce", -50, 1000, 1, " °C", 80.0),
+                ("cells", "Mailles dans la hauteur du canal", 20, 200, 0, "", 60),
+                ("section_z", "Hauteur de la coupe (0 = mi-hauteur)", -10000, 10000, 2, " mm", 0.0)):
+            w = QDoubleSpinBox()
+            w.setRange(lo, hi)
+            w.setDecimals(dec)
+            w.setSuffix(suffix)
+            w.setValue(float(st.get(key, default)))
+            w.setKeyboardTracking(False)
+            w.valueChanged.connect(lambda v, k=key: self._set(k, int(v) if k == "cells" else float(v)))
+            form.addRow(label, w)
+        lay.addLayout(form)
+        lay.addWidget(_help("La section de la pièce à mi-hauteur est placée dans un canal (3 fois sa largeur), "
+                            "le fluide arrive de la gauche. Konvergo calcule l'écoulement laminaire 2D, la traînée et "
+                            "le coefficient d'échange h, à reporter en « convection » dans une étude thermique. "
+                            "Écoulement turbulent ou 3D : OpenFOAM (étape suivante)."))
         run = QPushButton("Lancer le calcul (F9)")
         run.clicked.connect(self.run_requested)
         lay.addWidget(run)

@@ -14,6 +14,7 @@ les composants ci-dessous, sous leur propre licence.
 | Gmsh 4.15 | Maillage volumique (appelé dans le processus de calcul `konvergo-cli sim-worker`) | GPL-2.0+ avec exception | `konvergo-cli.exe` lie Gmsh : cet exécutable est distribué sous les conditions de la GPL (le code de Konvergo, MPL-2.0, est compatible) ; sources de Konvergo publiques, lien vers les sources de Gmsh |
 | pyqtgraph / PyOpenGL | Affichage 3D | MIT / BSD | Mention de la licence |
 | Pillow | Images et vidéos GIF | MIT-CMU (HPND) | Mention de la licence |
+| Shapely (GEOS) | Géométrie 2D du fraisage et de la CFD | BSD-3-Clause / LGPL-2.1 (GEOS) | Mention, DLL GEOS remplaçable |
 
 Le solveur éléments finis est écrit dans Konvergo (MPL-2.0). Composants envisagés pour la suite, en
 **processus séparé** : Elmer (GPL/LGPL), OpenFOAM (GPL-3) pour la mécanique des fluides.

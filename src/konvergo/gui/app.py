@@ -53,12 +53,18 @@ MAX_RECENT = 8
 WORKBENCHES = [("conception", "Conception", "design"), ("methodes", "Méthodes", "gamme"),
                ("maillage", "Maillage", "mesh"), ("simulation", "Simulation", "sim"),
                ("mouvement", "Mouvement", "motion"), ("studio", "Studio", "studio")]
-FIELDS = {"Von Mises": ("vm", "MPa"), "Déplacement": ("umag", "mm"), "Température": ("T", "°C")}
+FIELDS = {"Von Mises": ("vm", "MPa"), "Déplacement": ("umag", "mm"), "Température": ("T", "°C"),
+          "Vitesse (fluide)": ("vitesse", "m/s"), "Pression (fluide)": ("pression", "Pa")}
 LABELS = {
     "deplacement_max_mm": "Déplacement maximal (mm)", "von_mises_max_MPa": "Von Mises maximal (MPa)",
     "von_mises_p99_MPa": "Von Mises p99, hors pics (MPa)", "coefficient_securite": "Coefficient de sécurité (Re / σmax)",
     "T_min_C": "Température mini (°C)", "T_max_C": "Température maxi (°C)", "chaleur_evacuee_W": "Chaleur évacuée (W)",
     "converge": "Maillage convergé", "taille_mm": "Taille (mm)", "elements": "Éléments",
+    "reynolds": "Nombre de Reynolds", "vitesse_entree_m_s": "Vitesse d'entrée (m/s)", "vitesse_max_m_s": "Vitesse maxi (m/s)",
+    "trainee_N_par_m": "Traînée (N par m de profondeur)", "coefficient_trainee": "Coefficient de traînée Cd",
+    "h_moyen_W_m2K": "Coefficient d'échange h moyen (W/(m²·K))", "nusselt": "Nombre de Nusselt",
+    "chaleur_W_par_m": "Chaleur cédée (W par m de profondeur)", "maillage": "Grille", "pas_de_temps": "Pas de temps",
+    "fluide": "Fluide", "section_mm2": "Section de la pièce (mm²)", "hauteur_section_mm": "Hauteur de la coupe (mm)",
     "course_mm": "Course (mm)", "vitesse_max_m_s": "Vitesse maxi (m/s)", "acceleration_max_m_s2": "Accélération maxi (m/s²)",
     "obliquite_max_deg": "Obliquité maxi de la bielle (°)", "periode_s": "Période (s)",
     "debattement_balancier_deg": "Débattement du balancier (°)", "transmission_min_deg": "Angle de transmission mini (°)",
@@ -220,8 +226,12 @@ class MainWindow(QMainWindow):
           "Nouvelle étude statique (contraintes, déplacements)")
         A("study:thermique", "Étude &thermique", lambda: self.new_study("thermique"), None, "sim",
           "Nouvelle étude thermique (conduction, convection)")
+        A("study:fluide", "Étude &fluide (CFD 2D)", lambda: self.new_study("fluide"), None, "sim",
+          "Écoulement autour de la pièce : vitesse, pression, coefficient d'échange h")
         A("run", "&Calculer", self.run_selected_study, "F9", "run", "Lancer le calcul de l'étude sélectionnée")
         A("mesh_now", "&Mailler", self.mesh_now, None, "mesh", "Mailler la pièce (aperçu)")
+        A("milling", "Gamme de &fraisage", self.run_milling, "F6", "gamme",
+          "Calculer la gamme de fraisage, le programme ISO et le contrôler par simulation")
         A("mech:bielle-manivelle", "&Bielle-manivelle", lambda: self.new_mechanism("bielle-manivelle"), None, "motion",
           "Nouveau mécanisme bielle-manivelle")
         A("mech:quadrilatere", "&Quadrilatère articulé", lambda: self.new_mechanism("quadrilatere"), None, "motion",
@@ -279,7 +289,7 @@ class MainWindow(QMainWindow):
         sub = m.addMenu(icon("turning"), "Tournage")
         sub.addActions(self.turning_menu_actions)
         sub = m.addMenu(icon("sim"), "Simulation")
-        sub.addActions([a["study:statique"], a["study:thermique"], a["run"]])
+        sub.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["run"]])
         sub = m.addMenu(icon("motion"), "Mouvement")
         sub.addActions([a["mech:bielle-manivelle"], a["mech:quadrilatere"], a["play"], a["gif"]])
         m = mb.addMenu("A&teliers")
@@ -336,11 +346,14 @@ class MainWindow(QMainWindow):
         if wb == "conception":
             self.insert_tb.addActions(self.part_menu_actions if self.project.kind == "part" else self.turning_menu_actions)
         elif wb == "methodes":
-            self.insert_tb.addActions([a["rebuild"], a["save"]])
+            if self.project.kind == "part":
+                self.insert_tb.addAction(a["milling"])
+            else:
+                self.insert_tb.addActions([a["rebuild"], a["save"]])
         elif wb == "maillage":
             self.insert_tb.addAction(a["mesh_now"])
         elif wb == "simulation":
-            self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["run"]])
+            self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["run"]])
             self.insert_tb.addSeparator()
             self.insert_tb.addWidget(QLabel(" Champ : "))
             self.insert_tb.addWidget(self.field_box)
@@ -502,7 +515,7 @@ class MainWindow(QMainWindow):
         if project is not None and project.path is not None:
             for i in range(len(project.studies)):  # résultats déjà calculés lors d'une session précédente
                 folder = project.out_dir / "simulation" / f"etude-{i + 1}"
-                if (folder / "resultat.npz").exists():
+                if (folder / "resultat.json").exists():
                     self.sim_results[i] = folder
         self.project = project
         self.result = None
@@ -519,7 +532,9 @@ class MainWindow(QMainWindow):
             act.setEnabled(is_part)
         for act in self.turning_menu_actions:
             act.setEnabled(has and not is_part)
-        for key in ("study:statique", "study:thermique", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
+        self.actions_["milling"].setEnabled(is_part)
+        self.mill_result = None
+        for key in ("study:statique", "study:thermique", "study:fluide", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
                     "play", "gif", "photo", "version_save", "versions"):
             self.actions_[key].setEnabled(has)
         for key, _, _ in WORKBENCHES:
@@ -740,7 +755,8 @@ class MainWindow(QMainWindow):
                 st = next((s for s in self.result.model.log if s.index == key[1]), None)
                 if st is not None and not st.ok:
                     status = f"Erreur : {st.message}"
-            editor = FeatureEditor(feat, FEATURE_TYPES[feat.type], status)
+            env = self.result.model.params if self.result is not None else {}
+            editor = FeatureEditor(feat, FEATURE_TYPES[feat.type], status, env=env)
             editor.changed.connect(self._feature_edited)
             editor.pick_requested.connect(lambda on, ed=editor, idx=key[1]: self._pick_edges(on, ed, idx))
         elif kind == "op":
@@ -1137,6 +1153,22 @@ class MainWindow(QMainWindow):
 
             data = np.load(self.mesh_preview / "maillage.npz")
             self.viewer.set_mesh_skin(data["nodes"], data["tris"], lathe=lathe)
+        elif wb == "simulation" and self._current_study() in self.sim_results and \
+                (self.sim_results[self._current_study()] / "resultat_cfd.npz").exists():
+            import numpy as np
+
+            from konvergo.cfd import grid_mesh
+
+            data = np.load(self.sim_results[self._current_study()] / "resultat_cfd.npz")
+            nodes, tris = grid_mesh(data["x"], data["y"], data["solid"])
+            name = self.field_box.currentText()
+            key = {"Pression (fluide)": "pression", "Température": "temperature"}.get(name, "vitesse")
+            label, unit = {"pression": ("Pression", "Pa"), "temperature": ("Température", "°C"),
+                           "vitesse": ("Vitesse", "m/s")}[key]
+            self.viewer.set_field(nodes, tris, data[key].ravel(), label, unit)
+            if reframe:
+                self.viewer.view_top()
+            return
         elif wb == "simulation" and self._current_study() in self.sim_results:
             from konvergo.sim.study import load_result
 
@@ -1168,6 +1200,61 @@ class MainWindow(QMainWindow):
         if reframe:
             self.viewer.view_iso()
 
+    # =========================================================== fraisage
+    def run_milling(self) -> None:
+        from konvergo.milling import DrillCycle, MillingError
+        from konvergo.pipeline import build_milling
+
+        if self.project is None or self.project.kind != "part":
+            return
+        if self.workbench != "methodes":
+            self.set_workbench("methodes", from_selection=True)
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        self.statusBar().showMessage("Gamme de fraisage : tranches, passes, programme, simulation…")
+        QApplication.processEvents()
+        try:
+            res = build_milling(self.project, self.session, write=self.project.path is not None)
+        except (MillingError, ProjectError, ValueError) as exc:
+            QApplication.restoreOverrideCursor()
+            self._fill_messages([("error", str(exc), "Fraisage")])
+            self.statusBar().showMessage("Fraisage impossible : voir Sortie > Messages", 8000)
+            return
+        QApplication.restoreOverrideCursor()
+        self.mill_result = res
+        plan = res.plan
+        self.gamme_table.setHorizontalHeaderLabels(["Phase", "Opération", "Outil", "N (tr/min)", "Vf (mm/min)",
+                                                    "Vc (m/min)", "Temps (min)"])
+        self.gamme_table.setRowCount(len(plan.operations))
+        for i, op in enumerate(plan.operations):
+            for c, v in enumerate([op.phase, op.name, op.tool_id, op.rpm, f"{op.feed:.0f}", f"{op.vc:.0f}", f"{op.time_min:.2f}"]):
+                self.gamme_table.setItem(i, c, QTableWidgetItem(str(v)))
+        self.program_text.setPlainText(res.program)
+        sim = res.simulation
+        msgs = [("error", e, "Simulation") for e in sim.errors] + [("warning", w, "Méthodes") for w in plan.warnings]
+        msgs += [("info", n, "Simulation") for n in sim.notes] + [("ok", c, "Simulation") for c in sim.checks]
+        self._fill_messages(msgs)
+        import numpy as np
+
+        paths, pos = [], None
+        for op in plan.operations:
+            for mv in op.moves:
+                if isinstance(mv, DrillCycle):
+                    for x, y in mv.points:
+                        paths.append((np.array([[x, y, mv.r_plane], [x, y, mv.z_bottom]]), False))
+                    continue
+                p = (mv.x, mv.y, mv.z)
+                if pos is not None:
+                    paths.append((np.array([pos, p]), mv.rapid))
+                pos = p
+        self.viewer.set_shape(self.result.model.shape if self.result is not None else None)
+        self.viewer.set_toolpaths(paths)
+        c = plan.costs
+        self.status_info.setText(f"Fraisage : cycle {c['cycle_min']:.1f} min · {c['unit_cost']:.2f} €/pièce · "
+                                 f"{'programme OK' if sim.ok else 'programme en ERREUR'}")
+        self.out_tabs.setCurrentWidget(self.messages)
+        self.statusBar().showMessage("Gamme de fraisage calculée et contrôlée" if sim.ok else
+                                     "Programme de fraisage en erreur : voir Messages", 8000)
+
     # =========================================================== simulation
     def _current_study(self) -> int | None:
         key = self._selected_key()
@@ -1177,6 +1264,15 @@ class MainWindow(QMainWindow):
 
     def new_study(self, kind: str) -> None:
         if self.project is None:
+            return
+        if kind == "fluide":
+            n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
+            self.project.studies.append({"name": f"Fluide {n}", "type": "fluide", "fluid": "air", "velocity": 0.5,
+                                         "T_in": 20.0, "T_wall": 80.0, "cells": 60})
+            self.workbench = "simulation"
+            self.actions_["wb:simulation"].setChecked(True)
+            self._fill_insert_toolbar()
+            self._after_structure_change(("study", len(self.project.studies) - 1))
             return
         loads = ([{"kind": "encastrement", "target": "zmin", "values": {}},
                   {"kind": "force", "target": "zmax", "values": {"fz": -1000.0}}] if kind == "statique" else
@@ -1212,9 +1308,15 @@ class MainWindow(QMainWindow):
         sm = meta["summary"]
         rows = [f"{html.escape(label(k))} : <b>{fmt_value(v)}</b>" for k, v in sm.items()
                 if k not in ("convergence", "maillage", "effort_applique_N", "reaction_N") and v is not None]
+        if meta.get("kind") == "fluide":
+            rows.append("<i>CFD 2D laminaire : valeurs indicatives (h, traînée) ; reporte h en « convection » dans "
+                        "une étude thermique.</i>")
         mesh = sm.get("maillage", {})
-        rows.append(f"Maillage : {mesh.get('elements', '?')} éléments T10, {mesh.get('nodes', '?')} nœuds, "
-                    f"qualité mini {mesh.get('quality_min', 0):.2f}")
+        if isinstance(mesh, dict):  # étude éléments finis (pour une étude fluide, la grille est déjà listée)
+            rows.append(f"Maillage : {mesh.get('elements', '?')} éléments T10, {mesh.get('nodes', '?')} nœuds, "
+                        f"qualité mini {mesh.get('quality_min', 0):.2f}")
+        else:
+            rows.append(f"Grille : {html.escape(str(mesh))}")
         rows += [f"<span style='color:#C42B1C'>⚠ {html.escape(w)}</span>" for w in meta.get("warnings", [])]
         return "<br>".join(rows)
 
@@ -1314,7 +1416,7 @@ class MainWindow(QMainWindow):
         import json
 
         meta = json.loads((folder / "resultat.json").read_text(encoding="utf-8"))
-        conv = meta["summary"].get("convergence", [])
+        conv = meta["summary"].get("convergence", []) if isinstance(meta["summary"].get("convergence"), list) else []
         if not conv:
             return ""
         keys = [k for k in conv[0] if k not in ("taille_mm", "elements")]

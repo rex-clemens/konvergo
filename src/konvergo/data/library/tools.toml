@@ -39,3 +39,32 @@ name = "Outil à fileter extérieur 60°, plaquette profil partiel"
 kind = "threading"
 position = 6
 angle = 60
+
+# --- Fraisage --------------------------------------------------------------
+[F01]
+name = "Fraise à surfacer Ø50, 5 plaquettes"
+kind = "facemill"
+position = 1
+diameter = 50.0
+teeth = 5
+
+[F02]
+name = "Fraise 2 tailles carbure Ø10, 3 dents (coupe au centre)"
+kind = "endmill"
+position = 2
+diameter = 10.0
+teeth = 3
+
+[F03]
+name = "Fraise 2 tailles carbure Ø6, 3 dents (finition)"
+kind = "endmill"
+position = 3
+diameter = 6.0
+teeth = 3
+
+[F05]
+name = "Foret carbure (diamètre fixé par le trou)"
+kind = "drill"
+position = 5
+diameter = 8.0
+tip_angle = 118.0

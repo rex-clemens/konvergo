@@ -269,4 +269,50 @@ def run_project_study(project: Project, session: Session, index: int, progress=N
     with tempfile.TemporaryDirectory() as tmp:
         step = Path(tmp) / "piece.step"
         write_step(shape, step)
+        if project.studies[index].get("type") == "fluide":
+            from konvergo.cfd import run_cfd_study
+
+            res = run_cfd_study(step, project.studies[index], progress)
+            res["study"] = project.studies[index]
+            return res
         return run_study(step, project.studies[index], session.library.material(project.material), progress)
+
+
+# --------------------------------------------------------------------------- fraisage
+@dataclass
+class MillResult:
+    plan: object
+    program: str
+    simulation: object
+    files: dict[str, Path] = field(default_factory=dict)
+
+
+def milling_machine(project: Project, session: Session) -> str:
+    """Machine du projet si c'est une fraiseuse, sinon la première fraiseuse de la bibliothèque."""
+    machines = session.library.machines
+    if machines.get(project.machine, {}).get("kind") == "mill":
+        return project.machine
+    mills = [k for k, m in machines.items() if m.get("kind") == "mill"]
+    if not mills:
+        raise ProjectError("Aucune fraiseuse dans la bibliothèque de machines.")
+    return mills[0]
+
+
+def build_milling(project: Project, session: Session, write: bool = False) -> MillResult:
+    from konvergo.milling import plan_milling, render_iso, simulate_milling
+
+    shape = project_shape(project)
+    if shape is None:
+        raise ProjectError("La pièce est vide : rien à usiner.")
+    plan = plan_milling(shape, project.material, milling_machine(project, session), session.library,
+                        session.formulas, project.quantity)
+    number = project.program_number if project.program_number != 1 else 10
+    program = render_iso(plan, number, project.name)
+    res = MillResult(plan, program, simulate_milling(program, shape, plan))
+    if write and project.path is not None:
+        out = project.out_dir
+        out.mkdir(parents=True, exist_ok=True)
+        nc = out / f"O{number:04d}.nc"
+        nc.write_text(program, encoding="ascii", errors="replace")
+        res.files["programme"] = nc
+    return res

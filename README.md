@@ -53,11 +53,11 @@ installateur (si Inno Setup est installé). Détails : [docs/build-windows.md](d
 
 | Module | Disponible | Prochaine étape |
 |---|---|---|
-| Conception | **Modeleur 3D par fonctions** (paramètres, bloc, cylindre, extrusion, révolution, perçage, congé, chanfrein, import STEP) et **pièces de tournage** (tronçons, gorges, perçage, filetage), vue 3D, export STEP vérifié | Esquisseur graphique, sélection à la souris |
+| Conception | **Modeleur 3D par fonctions** (paramètres, bloc, cylindre, extrusion, révolution, perçage, congé, chanfrein, import STEP), **esquisseur graphique**, arêtes choisies à la souris ; **pièces de tournage** (tronçons, gorges, perçage, filetage) ; export STEP vérifié | Contraintes d'esquisse, assemblages |
 | Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), **onglet Preuves** : tes vérifications reliées à tes cotes | Mise en plan PDF/DXF, nomenclature |
-| Méthodes | Tournage : dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage ; puissance, rugosité, temps, coûts ; programme ISO vérifié | Arcs, G96/G41, reprise, contrat de phase, fraisage |
+| Méthodes | Tournage (dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage) et **fraisage 2,5 axes** (surfaçage, ébauche par niveaux, finition, perçage G83) ; temps, coûts ; programmes ISO vérifiés par simulation | Arcs, G96/G41, reprises, fraisage multi-phases, contrat de phase |
 | Métrologie | — | Plan de contrôle, mesures, scan vs CAO |
-| Simulation | **Éléments finis** statiques et thermiques (T10, solveur validé), maillage Gmsh avec **amélioration automatique**, cartes de résultats ; **mouvement** (bielle-manivelle, quadrilatère) avec animation, courbes, vidéo GIF | CFD (OpenFOAM), dynamique multicorps |
+| Simulation | **Éléments finis** statiques et thermiques (T10, validés), maillage Gmsh avec **amélioration automatique** ; **CFD 2D** laminaire validée (Poiseuille, Ghia, Nusselt) donnant h pour la thermique ; **mouvement** (bielle-manivelle, quadrilatère), animation, courbes, vidéo GIF | CFD 3D turbulente (OpenFOAM), dynamique multicorps |
 | Studio | Photos haute définition (jusqu'à 4K, fond transparent ou dégradé) | Rendu réaliste |
 | Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
 

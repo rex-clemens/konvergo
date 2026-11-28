@@ -202,6 +202,14 @@ def cmd_sim(args) -> int:
             print(f"  ERREUR : {exc}")
             code = 1
             continue
+        if isinstance(res, dict):  # étude fluide
+            from konvergo.cfd import save_cfd
+
+            for key, val in res["summary"].items():
+                print(f"  {key} = {val}")
+            if project.path is not None:
+                save_cfd(res, project.out_dir / "simulation" / f"etude-{i + 1}")
+            continue
         for key, val in res.summary.items():
             if key not in ("convergence", "maillage"):
                 print(f"  {key} = {val}")

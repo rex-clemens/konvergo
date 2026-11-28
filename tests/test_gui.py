@@ -261,3 +261,14 @@ def test_render_without_gl_context_raises_instead_of_crashing(app, session):
     win.open_example("platine")
     with pytest.raises(RuntimeError, match="pas affichée"):
         win.viewer.render_rgb(64, 64)
+
+
+def test_milling_from_the_methods_workbench(app, session):
+    pytest.importorskip("shapely")
+    win = MainWindow(session)
+    win.open_example("platine")
+    win.set_workbench("methodes")
+    win.run_milling()
+    assert win.mill_result is not None and win.mill_result.simulation.ok, win.mill_result.simulation.errors
+    assert win.gamme_table.rowCount() >= 4 and "G83" in win.program_text.toPlainText()
+    assert win.viewer._paths  # trajectoires affichées sur la pièce

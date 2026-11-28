@@ -18,6 +18,9 @@ turning.finish = { vc = 250, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
 turning.parting = { vc = 100, f = 0.05 }
 turning.drill = { vc = 80, f = 0.15 }
 turning.thread = { vc = 120 }
+milling.face = { vc = 200, fz = 0.12, ap = 1.5 }
+milling.rough = { vc = 150, fz = 0.06, ap = 3, ae = 0.45 }
+milling.finish = { vc = 180, fz = 0.04, allowance = 0.3 }
 
 [S235]
 name = "Acier de construction S235"
@@ -33,6 +36,9 @@ turning.finish = { vc = 270, f = 0.12, allowance_x = 0.25, allowance_z = 0.10 }
 turning.parting = { vc = 110, f = 0.06 }
 turning.drill = { vc = 90, f = 0.18 }
 turning.thread = { vc = 130 }
+milling.face = { vc = 220, fz = 0.15, ap = 1.5 }
+milling.rough = { vc = 170, fz = 0.07, ap = 3, ae = 0.45 }
+milling.finish = { vc = 200, fz = 0.05, allowance = 0.3 }
 
 [AlMg1SiCu]
 name = "Aluminium 6061 (AlMg1SiCu)"
@@ -48,6 +54,9 @@ turning.finish = { vc = 600, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
 turning.parting = { vc = 250, f = 0.08 }
 turning.drill = { vc = 200, f = 0.2 }
 turning.thread = { vc = 250 }
+milling.face = { vc = 800, fz = 0.15, ap = 2 }
+milling.rough = { vc = 450, fz = 0.08, ap = 5, ae = 0.45 }
+milling.finish = { vc = 600, fz = 0.05, allowance = 0.3 }
 
 [CuZn39Pb3]
 name = "Laiton de décolletage CuZn39Pb3"
@@ -63,3 +72,6 @@ turning.finish = { vc = 350, f = 0.10, allowance_x = 0.20, allowance_z = 0.10 }
 turning.parting = { vc = 150, f = 0.06 }
 turning.drill = { vc = 120, f = 0.2 }
 turning.thread = { vc = 180 }
+milling.face = { vc = 350, fz = 0.12, ap = 1.5 }
+milling.rough = { vc = 250, fz = 0.06, ap = 3, ae = 0.45 }
+milling.finish = { vc = 300, fz = 0.04, allowance = 0.3 }

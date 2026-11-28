@@ -17,3 +17,17 @@ safe_clearance = 2.0     # garde de sécurité en approche (mm)
 home = { x = 150.0, z = 100.0 }
 turret = { rough = "T01", finish = "T02", parting = "T03", groove = "T04", drill = "T05", thread = "T06" }
 post = { emit_g21 = true, comments = true }
+
+["fraiseuse-3axes-generique"]
+name = "Centre d'usinage 3 axes générique (commande ISO type Fanuc)"
+kind = "mill"
+max_rpm = 8000
+power_kw = 5.5
+efficiency = 0.8
+rapid_mm_min = 10000
+tool_change_s = 6
+hourly_rate = 50.0
+setup_min = 45
+safe_clearance = 5.0     # hauteur de dégagement au-dessus du brut (mm)
+magazine = { face = "F01", rough = "F02", finish = "F03", drill = "F05" }
+post = { emit_g21 = true, comments = true }

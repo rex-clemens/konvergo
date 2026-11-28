@@ -30,10 +30,12 @@ from konvergo.sim import fea
 from konvergo.sim.mesh import Mesh, mesh_step
 
 STUDY_TYPES = {"statique": "Statique linéaire (contraintes, déplacements)",
-               "thermique": "Thermique stationnaire (conduction, convection)"}
+               "thermique": "Thermique stationnaire (conduction, convection)",
+               "fluide": "Fluide 2D laminaire autour de la pièce (vitesse, pression, échange thermique h)"}
 LOAD_KINDS = {
     "statique": {"encastrement": [], "force": ["fx", "fy", "fz"], "pression": ["p"]},
     "thermique": {"temperature": ["T"], "convection": ["h", "T_inf"], "flux": ["q"]},
+    "fluide": {},
 }
 LOAD_HELP = {
     "encastrement": "bloque les 3 déplacements",

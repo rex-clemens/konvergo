@@ -152,6 +152,16 @@
           }
         }
       ]
+    },
+    {
+      "name": "Refroidissement par un courant d'air (CFD 2D)",
+      "type": "fluide",
+      "fluid": "air",
+      "velocity": 0.1,
+      "T_in": 20.0,
+      "T_wall": 80.0,
+      "cells": 50,
+      "section_z": 6.0
     }
   ]
 }

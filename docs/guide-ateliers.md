@@ -58,11 +58,56 @@ Sortie > Résultats.
 | Barreau 50 mm, 100 °C / convection | solution 1D exacte | exact |
 | Volume maillé | volume CAO | exact |
 
-### Mécanique des fluides (CFD) : où on en est
-Le cas « refroidissement » est couvert par la **thermique avec convection** : on fixe le
-coefficient h à partir des corrélations (formules de Nusselt). Un vrai calcul d'écoulement
-(CFD) demande OpenFOAM, qui s'installe sous Windows via WSL ou blueCFD : c'est l'étape
-suivante. Il serait trompeur de livrer un solveur de fluides maison non validé.
+### Mécanique des fluides (CFD 2D)
+Insertion > Simulation > **Étude fluide (CFD 2D)**. Konvergo coupe la pièce à la hauteur choisie
+(0 = mi-hauteur), place la section dans un canal (fluide venant de la gauche), puis calcule
+l'écoulement laminaire et la chaleur cédée par la pièce : vitesse, pression, température,
+traînée, **coefficient d'échange h** et Nusselt. Ce h se reporte ensuite en « convection »
+dans une étude thermique : c'est le chaînage CFD → thermique du cas « refroidissement ».
+
+Solveur : Navier-Stokes incompressible, grille décalée, projection de Chorin, obstacle en
+mailles bloquées. **Validé** (tests automatiques) :
+
+| Cas | Référence | Écart |
+|---|---|---|
+| Écoulement de Poiseuille | profil parabolique, Δp = 12μU/H² | < 1 % ; 0,5 % |
+| Cavité entraînée Re = 100 | Ghia, Ghia & Shin (1982), 11 points | ≤ 0,01 |
+| Plaques chauffées, régime établi | Nu = 7,54 | 0,7 % |
+
+Limites : 2D, laminaire (Reynolds < 2 000 : au-delà, Konvergo refuse le calcul), parois
+« en escalier ». Au-delà de Re ≈ 50, l'écoulement derrière un obstacle devient instationnaire
+(allée de Kármán) : les valeurs affichées sont celles de l'instant final, à prendre comme
+**ordres de grandeur** (h, traînée). Pour la CFD 3D turbulente : OpenFOAM (étape suivante ;
+WSL n'est pas installé sur ce PC : `wsl --install` en administrateur, puis redémarrage).
+
+## Méthodes : fraisage 2,5 axes (pièces prismatiques)
+Atelier Méthodes > **Gamme de fraisage** (F6). Konvergo propose :
+1. **surfaçage** du dessus du brut (boîte englobante + 3 mm, + 2 mm en hauteur) ;
+2. **ébauche par niveaux** : tranches de la pièce, zones accessibles par le dessus, passes
+   concentriques décalées du rayon d'outil (les fonds de poches sont pris à la cote) ;
+3. **finition des flancs** à la cote, fraise Ø6 ;
+4. **perçage** des trous verticaux (cycle G83, un foret par diamètre).
+
+Le programme ISO est relu par un **simulateur à carte de hauteurs** indépendant : aucun
+rapide dans la matière, pièce non entamée, matière restante mesurée. Les trajectoires
+s'affichent sur la pièce (bleu : travail, rouge : rapides). Testé avec trois défauts
+injectés (passe trop profonde, rapide dans le brut, programme incomplet), tous détectés.
+
+Limites : une seule phase, par le dessus ; pas de contre-dépouille ; plongée verticale
+(fraise à coupe au centre) ; les angles rentrants gardent le rayon de la fraise de finition.
+
+## Esquisseur graphique
+Dans une extrusion ou une révolution, bouton **Esquisser…** :
+- outils Rectangle (clic-glisser), Cercle (centre puis rayon), Polygone (clics puis
+  double-clic) ;
+- grille aimantée et aimantation sur les points existants ;
+- sélection et déplacement à la souris ;
+- case « contour retiré » pour faire un trou ;
+- tableau de cotes où les **expressions des paramètres** sont acceptées (`w=L`).
+
+L'esquisse reste un texte lisible et versionnable. Il n'y a pas encore de contraintes
+géométriques automatiques (tangence, parallélisme) : les cotes et les paramètres en tiennent
+lieu.
 
 ## Mouvement
 - Insertion > Mouvement > Bielle-manivelle ou Quadrilatère articulé.
