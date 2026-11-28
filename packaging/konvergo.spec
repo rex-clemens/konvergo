@@ -13,11 +13,13 @@ ICON = str(ROOT / "packaging" / "konvergo.ico")
 
 datas = [(str(SRC / "konvergo" / "data"), "konvergo/data")]
 binaries = collect_dynamic_libs("OCP")
-hiddenimports = collect_submodules("konvergo")
+hiddenimports = collect_submodules("konvergo") + collect_submodules("pyqtgraph.opengl") + collect_submodules("OpenGL.platform") + ["OpenGL.arrays.numpymodule", "OpenGL.arrays.ctypesarrays", "OpenGL.arrays.lists", "OpenGL.arrays.numbers", "OpenGL.arrays.strings", "OpenGL.arrays.nones"]
 # Modules OCP importés à l'exécution (imports locaux dans konvergo.cad)
 hiddenimports += [
     "OCP.BRepBuilderAPI", "OCP.BRepPrimAPI", "OCP.gp", "OCP.BRepGProp", "OCP.GProp",
     "OCP.BRepCheck", "OCP.IFSelect", "OCP.Interface", "OCP.STEPControl", "OCP.Message",
+    "OCP.BRep", "OCP.BRepAdaptor", "OCP.BRepMesh", "OCP.GCPnts", "OCP.TopAbs", "OCP.TopExp", "OCP.TopLoc", "OCP.TopoDS",
+    "OCP.BRepAlgoAPI", "OCP.BRepFilletAPI", "OCP.Bnd", "OCP.BRepBndLib", "OCP.GeomAbs",
 ]
 # Gros modules inutiles à Konvergo
 excludes = [

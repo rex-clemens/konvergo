@@ -101,3 +101,16 @@ def test_cli_build_and_formula_check(project, capsys):
     assert cli_main(["build", str(project.path), "--no-cad"]) == 0
     out = capsys.readouterr().out
     assert "Simulation : OK" in out
+
+
+@pytest.mark.skipif(not cad_available(), reason="OCP non installé")
+def test_display_mesh_is_closed_outward_and_close_to_exact_volume(project):
+    import numpy as np
+
+    from konvergo.cad import tessellate, turned_solid
+
+    verts, tris, edges = tessellate(turned_solid(project.part), deflection=0.03)
+    a, b, c = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
+    vol = np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6  # > 0 si les faces regardent vers l'extérieur
+    assert vol == pytest.approx(project.part.volume_mm3(), rel=0.01)
+    assert len(edges) > 0

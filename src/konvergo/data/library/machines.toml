@@ -15,5 +15,5 @@ setup_min = 30           # temps de réglage de la série
 min_grip = 30            # longueur minimale de prise dans le mandrin (mm)
 safe_clearance = 2.0     # garde de sécurité en approche (mm)
 home = { x = 150.0, z = 100.0 }
-turret = { rough = "T01", finish = "T02", parting = "T03" }
+turret = { rough = "T01", finish = "T02", parting = "T03", groove = "T04", drill = "T05", thread = "T06" }
 post = { emit_g21 = true, comments = true }

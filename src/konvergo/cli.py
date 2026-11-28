@@ -42,6 +42,25 @@ def cmd_build(args) -> int:
     from konvergo.turning.planner import PlanError
 
     project = Project.load(args.project)
+    if project.kind == "part":
+        from konvergo.pipeline import build_part
+
+        r = build_part(project, _session(), write=not args.no_cad)
+        print(f"Pièce : {project.name}")
+        for st in r.model.log:
+            state = "supprimée" if st.suppressed else ("OK" if st.ok else f"ERREUR : {st.message}")
+            print(f"  {st.index + 1:>2}. {st.name:<28} {state}")
+        for err in r.model.errors:
+            print(f"  ! {err}")
+        if r.model.shape is not None:
+            print(f"  Volume {r.model.volume_mm3:.1f} mm³ ; masse {r.mass_kg:.3f} kg ; brut estimé "
+                  f"{' × '.join(f'{v:g}' for v in r.stock_dims)} mm ({r.material_cost:.2f} € de matière)")
+        for calc in r.calculations:
+            val = "—" if calc.value is None else f"{calc.value:.4g} {calc.unit}"
+            print(f"  Preuve : {calc.label} = {val} {'OK' if calc.ok else 'NON CONFORME ' + calc.message}")
+        for kind, path in r.files.items():
+            print(f"  → {kind} : {path}")
+        return 0 if r.ok else 1
     try:
         result = build(project, _session(), with_cad=not args.no_cad)
     except PlanError as exc:

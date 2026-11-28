@@ -1,0 +1,26 @@
+{
+  "format_version": 1,
+  "kind": "turning",
+  "name": "Axe fileté (exemple)",
+  "notes": "Exemple tournage complet : perçage axial, gorge de dégagement, filetage M20x2,5, tolérance h7.",
+  "material": "C45",
+  "machine": "tour-2axes-generique",
+  "postprocessor": "iso-fanuc",
+  "program_number": 2,
+  "quantity": 20,
+  "stock": { "diameter": 40, "length": 120, "face_allowance": 1.0 },
+  "part": {
+    "parting_off": true,
+    "sections": [
+      { "diameter": 20, "length": 28, "chamfer": 1.5 },
+      { "diameter": 30, "length": 32, "chamfer": 1.0, "tolerance": "h7" },
+      { "diameter": 38, "length": 20, "chamfer": 0.5 }
+    ],
+    "grooves": [ { "z": 40, "width": 4, "diameter": 25 } ],
+    "holes": [ { "diameter": 8, "depth": 20, "tip_angle": 118 } ],
+    "threads": [ { "section": 1, "pitch": 2.5, "length": 20 } ]
+  },
+  "calculations": [
+    { "label": "Traction dans le noyau du filet M20 (F = 30 kN, d3 = 16,93)", "formula": "rdm.contrainte_traction", "inputs": { "F": 30000, "S": 225.1 }, "limit": 200 }
+  ]
+}

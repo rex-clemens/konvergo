@@ -1,154 +1,313 @@
-"""Fenêtre principale de Konvergo."""
+"""Fenêtre principale de Konvergo, organisée comme un logiciel de CAO Windows.
+
+    ┌ Menus : Fichier · Édition · Affichage · Insertion · Outils · Aide ─────────┐
+    │ Barres d'outils : Standard · Insertion · Vues                                │
+    ├──────────────┬───────────────────────────────────────────┬─────────────────┤
+    │ Arbre de     │ Zone graphique (Modèle 3D · Usinage)      │ Propriétés      │
+    │ construction │                                           │                 │
+    ├──────────────┴───────────────────────────────────────────┴─────────────────┤
+    │ Sortie : Messages · Synthèse · Preuves · Gamme · Programme ISO · Formules    │
+    └ Barre d'état ────────────────────────────────────────────────────────────────┘
+"""
 
 from __future__ import annotations
 
+import copy
 import html
 import os
+import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QFont, QIcon, QKeySequence, QPixmap
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
-    QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser,
-    QToolBar, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QComboBox, QDockWidget, QFileDialog, QFormLayout, QHeaderView, QLabel,
+    QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget,
+    QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QToolBar, QTreeWidget, QTreeWidgetItem,
+    QVBoxLayout, QWidget, QHBoxLayout,
 )
 
 from konvergo import __version__
+from konvergo.gui.dialogs import MaterialDialog, NewProjectDialog
+from konvergo.gui.icons import FEATURE_ICONS, icon
 from konvergo.gui.profile_view import ProfileView
-from konvergo.gui.theme import STYLESHEET
+from konvergo.gui.proofs import ProofsEditor
+from konvergo.gui.properties import FabricationEditor, FeatureEditor, InfoPanel, ParamsEditor, RecordEditor
+from konvergo.gui.viewer3d import Viewer3D
+from konvergo.library import Library
+from konvergo.model.document import Feature
+from konvergo.model.features import FEATURE_TYPES, bounding_box
 from konvergo.paths import data_dir, user_dir
-from konvergo.pipeline import BuildResult, build
-from konvergo.project import Project, ProjectError
+from konvergo.pipeline import build, build_part
+from konvergo.project import KINDS, Project, ProjectError
 from konvergo.session import Session
-from konvergo.turning.part import Section, Stock, TurnedPart
+from konvergo.turning.part import AxialHole, Groove, Section, Thread
 from konvergo.turning.planner import PlanError
 
-EXAMPLE = data_dir() / "examples" / "arbre-etage"
+EXAMPLES = {"arbre-etage": "Arbre étagé (tournage)", "axe-filete": "Axe fileté, percé, gorge (tournage)",
+            "platine": "Platine de fixation (modeleur 3D)"}
+MAX_RECENT = 8
+ISO_COARSE = [(3, 0.5), (4, 0.7), (5, 0.8), (6, 1.0), (8, 1.25), (10, 1.5), (12, 1.75), (16, 2.0), (20, 2.5),
+              (24, 3.0), (30, 3.5), (36, 4.0), (42, 4.5), (48, 5.0)]
 
 
-def _spin(value: float, lo: float, hi: float, decimals: int = 2, suffix: str = " mm") -> QDoubleSpinBox:
-    box = QDoubleSpinBox()
-    box.setRange(lo, hi)
-    box.setDecimals(decimals)
-    box.setValue(value)
-    box.setSuffix(suffix)
-    return box
+def settings() -> QSettings:
+    return QSettings("Konvergo", "Konvergo")
+
+
+def recent_projects() -> list[str]:
+    value = settings().value("recent", [])
+    if isinstance(value, str):
+        value = [value]
+    return [p for p in (value or []) if (Path(p) / "konvergo.json").exists()]
+
+
+def remember_project(path: Path) -> None:
+    items = [str(path)] + [p for p in recent_projects() if Path(p) != Path(path)]
+    settings().setValue("recent", items[:MAX_RECENT])
+
+
+def fit_to_screen(win: QMainWindow) -> None:
+    """La fenêtre ne doit jamais déborder de l'écran (mise à l'échelle Windows, changement d'écran…)."""
+    screen = win.screen() or QApplication.primaryScreen()
+    if screen is None or win.isMaximized():
+        return
+    area = screen.availableGeometry()
+    frame = win.frameGeometry()
+    w = min(frame.width(), area.width())
+    h = min(frame.height(), area.height())
+    x = min(max(frame.x(), area.x()), area.right() - w + 1)
+    y = min(max(frame.y(), area.y()), area.bottom() - h + 1)
+    if (w, h) != (frame.width(), frame.height()):
+        win.resize(w - (frame.width() - win.width()), h - (frame.height() - win.height()))
+    win.move(x, y)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, session: Session, project_path: Path | None = None):
         super().__init__()
         self.session = session
-        self.result: BuildResult | None = None
-        self.setWindowTitle("Konvergo")
+        self.project: Project | None = None
+        self.result = None  # BuildResult (tournage) ou PartResult (modeleur)
+        self.dirty = False
+        self._selection: tuple | None = None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(300)
+        self._timer.timeout.connect(self.refresh)
+
         self.setWindowIcon(QIcon(str(data_dir() / "branding" / "app-icon.png")))
-        self.resize(1280, 800)
-
-        self._build_toolbar()
-        self._build_ui()
-        self.statusBar().showMessage(f"Konvergo {__version__}")
-
+        self.resize(1480, 900)
+        self.setDockOptions(QMainWindow.AnimatedDocks | QMainWindow.AllowTabbedDocks)
+        self._create_actions()
+        self._create_central()
+        self._create_docks()
+        self._create_menus()
+        self._create_toolbars()
+        self.status_info = QLabel()
+        self.statusBar().addPermanentWidget(self.status_info)
+        self.statusBar().addPermanentWidget(QLabel("  mm  "))
+        self._set_project(None)
         if project_path:
-            self.load_project(Project.load(project_path))
+            self.open_path(Path(project_path))
+
+    # =========================================================== actions et menus
+    def _act(self, key: str, text: str, slot, shortcut=None, ico: str | None = None, tip: str = "",
+             checkable: bool = False) -> QAction:
+        a = QAction(text, self)
+        if ico:
+            a.setIcon(icon(ico))
+        if shortcut:
+            a.setShortcut(QKeySequence(shortcut))
+        if tip:
+            a.setStatusTip(tip)
+            a.setToolTip(f"{text.replace('&', '').replace('…', '')} — {tip}")
+        a.setCheckable(checkable)
+        a.triggered.connect(slot)
+        self.actions_[key] = a
+        return a
+
+    def _create_actions(self) -> None:
+        self.actions_: dict[str, QAction] = {}
+        A = self._act
+        A("new", "&Nouveau…", self.new_project, QKeySequence.New, "std:SP_FileIcon", "Créer un projet")
+        A("open", "&Ouvrir…", self.open_project, QKeySequence.Open, "std:SP_DialogOpenButton", "Ouvrir un dossier de projet")
+        A("save", "&Enregistrer", self.save_project, QKeySequence.Save, "std:SP_DialogSaveButton",
+          "Enregistrer le projet et écrire les résultats (STEP, gamme, programme)")
+        A("saveas", "Enregistrer &sous…", self.save_project_as, QKeySequence.SaveAs)
+        A("close", "&Fermer", self.close_project, QKeySequence.Close)
+        A("import", "&Importer un STEP…", self.import_step, None, "import", "Ajouter une pièce STEP au modèle")
+        A("export", "E&xporter en STEP…", self.export_step, None, None, "Exporter la pièce au format STEP")
+        A("outdir", "Ouvrir le dossier des &résultats", self.open_out_dir)
+        A("quit", "&Quitter", self.close, QKeySequence.Quit)
+
+        A("delete", "&Supprimer", self.delete_selected, QKeySequence.Delete, "std:SP_DialogDiscardButton",
+          "Supprimer l'élément sélectionné")
+        A("up", "&Monter", lambda: self.move_selected(-1), "Ctrl+Up", "std:SP_ArrowUp", "Déplacer vers le haut")
+        A("down", "&Descendre", lambda: self.move_selected(1), "Ctrl+Down", "std:SP_ArrowDown", "Déplacer vers le bas")
+        A("suppress", "Supprimer &temporairement", self.toggle_suppress, "Ctrl+Shift+S", None,
+          "Désactiver ou réactiver la fonction sélectionnée")
+        A("rebuild", "&Reconstruire", lambda: self.refresh(), "F5", "std:SP_BrowserReload", "Recalculer tout le projet")
+
+        A("iso", "&Isométrique", lambda: self.viewer.view_iso(), "Ctrl+0", "view_iso", "Vue isométrique")
+        A("front", "&Face", lambda: self.viewer.view_front(), "Ctrl+1", "view_front", "Vue de face")
+        A("top", "&Dessus", lambda: self.viewer.view_top(), "Ctrl+5", "view_top", "Vue de dessus")
+        A("right", "D&roite", lambda: self.viewer.view_right(), "Ctrl+3", "view_right", "Vue de droite")
+        A("fit", "&Ajuster", lambda: self.viewer.fit(), "F", "view_fit", "Ajuster la vue à la pièce")
+        A("stock", "Afficher le &brut", lambda on: self.viewer.toggle_stock(on), None, "stock", "Brut transparent", True)
+        A("edges", "Afficher les a&rêtes", lambda on: self.viewer.toggle_edges(on), None, None, "Arêtes", True)
+        self.actions_["stock"].setChecked(True)
+        self.actions_["edges"].setChecked(True)
+
+        for key, ft in FEATURE_TYPES.items():
+            A(f"feat:{key}", f"{ft.label}…" if key == "import_step" else ft.label,
+              (lambda _=False, k=key: self.insert_feature(k)), None, FEATURE_ICONS.get(key), ft.help or ft.label)
+        A("t:section", "&Tronçon", self.add_section, "Ctrl+T", "section", "Ajouter un tronçon (vers le mandrin)")
+        A("t:groove", "&Gorge", self.add_groove, None, "groove", "Ajouter une gorge")
+        A("t:hole", "&Perçage axial", self.add_hole, None, "drill", "Ajouter un perçage axial")
+        A("t:thread", "&Filetage", self.add_thread, None, "thread", "Ajouter un filetage ISO")
+
+        A("material", "Nouveau &matériau…", self.new_material, None, "material", "Ajouter un matériau à ta bibliothèque")
+        A("userdir", "&Dossier de personnalisation", self.open_user_dir, None, "std:SP_DirOpenIcon",
+          "Formules, bibliothèques et extensions personnelles")
+        A("plugins", "&Extensions…", self.show_plugins)
+        A("docs", "&Documentation", lambda: QDesktopServices.openUrl(QUrl("https://github.com/ashbornarise/Konvergo#documentation")))
+        A("about", "À &propos de Konvergo", self.about)
+
+    def _create_menus(self) -> None:
+        mb = self.menuBar()
+        a = self.actions_
+        m = mb.addMenu("&Fichier")
+        m.addActions([a["new"], a["open"]])
+        self.recent_menu = m.addMenu("Fichiers &récents")
+        self.recent_menu.aboutToShow.connect(self._fill_recent)
+        ex = m.addMenu("E&xemples")
+        for key, label in EXAMPLES.items():
+            ex.addAction(label, lambda k=key: self.open_example(k))
+        m.addSeparator()
+        m.addActions([a["save"], a["saveas"], a["close"]])
+        m.addSeparator()
+        m.addActions([a["import"], a["export"], a["outdir"]])
+        m.addSeparator()
+        m.addAction(a["quit"])
+
+        m = mb.addMenu("&Édition")
+        m.addActions([a["delete"], a["up"], a["down"], a["suppress"]])
+        m.addSeparator()
+        m.addAction(a["rebuild"])
+
+        m = mb.addMenu("&Affichage")
+        m.addActions([a["iso"], a["front"], a["top"], a["right"], a["fit"]])
+        m.addSeparator()
+        m.addActions([a["stock"], a["edges"]])
+        m.addSeparator()
+        for dock in (self.tree_dock, self.props_dock, self.output_dock):
+            m.addAction(dock.toggleViewAction())
+
+        m = mb.addMenu("&Insertion")
+        self.part_menu_actions = [a[f"feat:{k}"] for k in FEATURE_TYPES]
+        self.turning_menu_actions = [a["t:section"], a["t:groove"], a["t:hole"], a["t:thread"]]
+        sub = m.addMenu(icon("part"), "Modeleur 3D")
+        sub.addActions(self.part_menu_actions)
+        sub = m.addMenu(icon("turning"), "Tournage")
+        sub.addActions(self.turning_menu_actions)
+
+        m = mb.addMenu("&Outils")
+        m.addActions([a["material"], a["userdir"], a["plugins"]])
+        m = mb.addMenu("&Aide")
+        m.addActions([a["docs"], a["about"]])
+
+    def _create_toolbars(self) -> None:
+        a = self.actions_
+        tb = self.addToolBar("Standard")
+        tb.setObjectName("tb_standard")
+        tb.setIconSize(QSize(20, 20))
+        tb.addActions([a["new"], a["open"], a["save"]])
+        tb.addSeparator()
+        tb.addActions([a["rebuild"], a["delete"], a["up"], a["down"]])
+
+        self.addToolBarBreak()
+        self.insert_tb = self.addToolBar("Insertion")
+        self.insert_tb.setObjectName("tb_insert")
+        self.insert_tb.setIconSize(QSize(24, 24))
+        self.insert_tb.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+
+        tb = self.addToolBar("Vues")
+        tb.setObjectName("tb_views")
+        tb.setIconSize(QSize(20, 20))
+        tb.addActions([a["iso"], a["front"], a["top"], a["right"], a["fit"]])
+        tb.addSeparator()
+        tb.addAction(a["stock"])
+
+    def _fill_insert_toolbar(self) -> None:
+        self.insert_tb.clear()
+        if self.project is None:
+            return
+        if self.project.kind == "part":
+            self.insert_tb.addActions(self.part_menu_actions)
         else:
-            example = Project.load(EXAMPLE)
-            example.path = None  # copie non enregistrée : on ne modifie jamais l'exemple installé
-            self.load_project(example)
+            self.insert_tb.addActions(self.turning_menu_actions)
+        self.insert_tb.adjustSize()
+        self.insert_tb.updateGeometry()
 
-    # --- construction de l'interface ---------------------------------------
-    def _build_toolbar(self) -> None:
-        tb = QToolBar("Principal")
-        tb.setMovable(False)
-        logo = QLabel()
-        logo.setPixmap(QPixmap(str(data_dir() / "branding" / "marque-64.png")).scaledToHeight(26, Qt.SmoothTransformation))
-        logo.setContentsMargins(6, 0, 10, 0)
-        tb.addWidget(logo)
-        actions = [
-            ("Nouveau", QKeySequence.New, self.new_project),
-            ("Ouvrir…", QKeySequence.Open, self.open_project),
-            ("Enregistrer", QKeySequence.Save, self.save_project),
-            ("Enregistrer sous…", QKeySequence.SaveAs, self.save_project_as),
-            ("Calculer", QKeySequence("F5"), lambda: self.compute()),
-            ("Dossier des résultats", None, self.open_out_dir),
-            ("À propos", None, self.about),
-        ]
-        for label, shortcut, slot in actions:
-            act = QAction(label, self)
-            if shortcut:
-                act.setShortcut(shortcut)
-            act.triggered.connect(slot)
-            tb.addAction(act)
-        self.addToolBar(tb)
+    def _fill_recent(self) -> None:
+        self.recent_menu.clear()
+        items = recent_projects()
+        if not items:
+            act = self.recent_menu.addAction("(aucun)")
+            act.setEnabled(False)
+        for i, p in enumerate(items, start=1):
+            self.recent_menu.addAction(f"&{i}  {p}", lambda path=p: self.open_path(Path(path)))
 
-    def _build_ui(self) -> None:
-        lib = self.session.library
+    # =========================================================== zone centrale et panneaux
+    def _create_central(self) -> None:
+        self.stack = QStackedWidget()
+        empty = QLabel("Aucun document ouvert.\n\nFichier > Nouveau (Ctrl+N)   ·   Fichier > Ouvrir (Ctrl+O)   ·   "
+                       "Fichier > Exemples")
+        empty.setAlignment(Qt.AlignCenter)
+        empty.setStyleSheet("color: palette(mid); background: palette(window);")
+        self.stack.addWidget(empty)
+        self.viewer = Viewer3D()
+        self.profile = ProfileView()
+        self.views = QTabWidget()
+        self.views.setDocumentMode(True)
+        self.views.setTabPosition(QTabWidget.South)
+        self.views.addTab(self.viewer, "Modèle 3D")
+        self.views.addTab(self.profile, "Usinage")
+        self.stack.addWidget(self.views)
+        self.setCentralWidget(self.stack)
 
-        # Panneau de gauche : paramètres du projet
-        left = QWidget()
-        lv = QVBoxLayout(left)
+    def _create_docks(self) -> None:
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setIconSize(QSize(18, 18))
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._tree_menu)
+        self.tree.currentItemChanged.connect(lambda cur, _prev: self._select(cur))
+        self.tree_dock = QDockWidget("Arbre de construction", self)
+        self.tree_dock.setObjectName("dock_tree")
+        self.tree_dock.setWidget(self.tree)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.tree_dock)
 
-        g_proj = QGroupBox("Projet")
-        f = QFormLayout(g_proj)
-        self.name_edit = QLineEdit()
-        self.material_box = QComboBox()
-        for key, mat in sorted(lib.materials.items()):
-            self.material_box.addItem(mat.get("name", key), key)
-        self.machine_box = QComboBox()
-        for key, mach in sorted(lib.machines.items()):
-            self.machine_box.addItem(mach.get("name", key), key)
-        self.post_box = QComboBox()
-        for key, post in self.session.registry.postprocessors.items():
-            self.post_box.addItem(post.name, key)
-        self.qty_spin = QSpinBox()
-        self.qty_spin.setRange(1, 1_000_000)
-        f.addRow("Nom", self.name_edit)
-        f.addRow("Matière", self.material_box)
-        f.addRow("Machine", self.machine_box)
-        f.addRow("Commande", self.post_box)
-        f.addRow("Quantité", self.qty_spin)
-        lv.addWidget(g_proj)
+        self.props_scroll = QScrollArea()
+        self.props_scroll.setWidgetResizable(True)
+        self.props_scroll.setMinimumWidth(320)
+        self.props_dock = QDockWidget("Propriétés", self)
+        self.props_dock.setObjectName("dock_props")
+        self.props_dock.setWidget(self.props_scroll)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.props_dock)
 
-        g_stock = QGroupBox("Brut (barre)")
-        f = QFormLayout(g_stock)
-        self.stock_d = _spin(40, 1, 500)
-        self.stock_l = _spin(120, 1, 2000)
-        self.stock_face = _spin(1, 0, 20)
-        f.addRow("Diamètre", self.stock_d)
-        f.addRow("Longueur", self.stock_l)
-        f.addRow("Surépaisseur de face", self.stock_face)
-        lv.addWidget(g_stock)
-
-        g_part = QGroupBox("Pièce : tronçons de droite (Z0) à gauche")
-        pv = QVBoxLayout(g_part)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Ø (mm)", "Longueur", "Chanfrein", "Tolérance"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.verticalHeader().setVisible(False)
-        pv.addWidget(self.table)
-        row = QHBoxLayout()
-        add = QPushButton("+ Tronçon")
-        add.clicked.connect(self.add_section)
-        rem = QPushButton("− Supprimer")
-        rem.clicked.connect(self.remove_section)
-        row.addWidget(add)
-        row.addWidget(rem)
-        pv.addLayout(row)
-        self.parting = QCheckBox("Tronçonner la pièce en fin de cycle")
-        pv.addWidget(self.parting)
-        lv.addWidget(g_part, 1)
-
-        go = QPushButton("Calculer  (F5)")
-        go.setObjectName("primary")
-        go.clicked.connect(lambda: self.compute())
-        lv.addWidget(go)
-
-        # Centre : vue + onglets
-        self.view = ProfileView()
-        self.tabs = QTabWidget()
+        self.out_tabs = QTabWidget()
+        self.out_tabs.setDocumentMode(True)
+        self.messages = QTreeWidget()
+        self.messages.setHeaderLabels(["", "Description", "Élément"])
+        self.messages.setRootIsDecorated(False)
+        self.messages.header().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.messages.setColumnWidth(0, 28)
+        self.summary = QTextBrowser()
+        self.proofs = ProofsEditor(self.session.formulas)
+        self.proofs.changed.connect(self._proofs_changed)
         self.gamme_table = QTableWidget(0, 7)
         self.gamme_table.setHorizontalHeaderLabels(["Phase", "Opération", "Outil", "N (tr/min)", "f (mm/tr)", "Vc (m/min)", "Temps (min)"])
         self.gamme_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -157,23 +316,18 @@ class MainWindow(QMainWindow):
         self.program_text = QPlainTextEdit()
         self.program_text.setReadOnly(True)
         self.program_text.setFont(QFont("Consolas", 10))
-        self.summary = QTextBrowser()
-        self.tabs.addTab(self.summary, "Synthèse")
-        self.tabs.addTab(self.gamme_table, "Gamme")
-        self.tabs.addTab(self.program_text, "Programme ISO")
-        self.tabs.addTab(self._formula_tab(), "Formules")
-        self.tabs.addTab(self._plugins_tab(), "Extensions")
-
-        center = QSplitter(Qt.Vertical)
-        center.addWidget(self.view)
-        center.addWidget(self.tabs)
-        center.setSizes([420, 360])
-
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(left)
-        split.addWidget(center)
-        split.setSizes([380, 900])
-        self.setCentralWidget(split)
+        self.out_tabs.addTab(self.messages, "Messages")
+        self.out_tabs.addTab(self.summary, "Synthèse")
+        self.out_tabs.addTab(self.proofs, "Preuves")
+        self.out_tabs.addTab(self.gamme_table, "Gamme")
+        self.out_tabs.addTab(self.program_text, "Programme ISO")
+        self.out_tabs.addTab(self._formula_tab(), "Formules")
+        self.output_dock = QDockWidget("Sortie", self)
+        self.output_dock.setObjectName("dock_output")
+        self.output_dock.setWidget(self.out_tabs)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.output_dock)
+        self.resizeDocks([self.tree_dock, self.props_dock], [290, 360], Qt.Horizontal)
+        self.resizeDocks([self.output_dock], [250], Qt.Vertical)
 
     def _formula_tab(self) -> QWidget:
         w = QWidget()
@@ -185,15 +339,14 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.formula_box)
         self.formula_info = QLabel()
         self.formula_info.setWordWrap(True)
-        self.formula_info.setTextFormat(Qt.RichText)
         lay.addWidget(self.formula_info)
         self.formula_form = QFormLayout()
         lay.addLayout(self.formula_form)
+        row = QHBoxLayout()
         btn = QPushButton("Évaluer")
         btn.clicked.connect(self._formula_eval)
         self.formula_result = QLabel()
         self.formula_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        row = QHBoxLayout()
         row.addWidget(btn)
         row.addWidget(self.formula_result, 1)
         lay.addLayout(row)
@@ -202,234 +355,724 @@ class MainWindow(QMainWindow):
         self._formula_selected()
         return w
 
-    def _plugins_tab(self) -> QWidget:
-        text = QTextBrowser()
-        rows = []
-        for p in self.session.registry.plugins:
-            state = "chargée" if p.loaded else f"<b>désactivée</b> : {html.escape(p.error)}"
-            rows.append(f"<li><b>{html.escape(p.name)}</b> {html.escape(p.version)} — {state}<br><small>{html.escape(p.source)}</small></li>")
-        text.setHtml(
-            f"<p>Dossier des extensions : <code>{html.escape(str(user_dir() / 'plugins'))}</code></p><ul>{''.join(rows)}</ul>"
-            f"<p>Post-processeurs : {', '.join(self.session.registry.postprocessors)}</p>"
-        )
-        return text
-
-    # --- formules -----------------------------------------------------------
     def _formula_selected(self) -> None:
         fm = self.session.formulas.get(self.formula_box.currentData())
         while self.formula_form.rowCount():
             self.formula_form.removeRow(0)
         self.formula_inputs = {}
         for v in fm.inputs:
-            edit = QLineEdit()
+            edit = QLineEdit(f"{fm.tests[0]['inputs'].get(v.symbol, '')}" if fm.tests else "")
             edit.setPlaceholderText(v.unit)
-            if fm.tests:
-                edit.setText(f"{fm.tests[0]['inputs'].get(v.symbol, '')}")
             self.formula_inputs[v.symbol] = edit
-            self.formula_form.addRow(f"{v.symbol} [{v.unit}] — {v.description}", edit)
-        self.formula_info.setText(
-            f"<b>{html.escape(fm.result.symbol)} = {html.escape(fm.expression)}</b> [{html.escape(fm.result.unit)}]<br>"
-            f"{html.escape(fm.description)}<br><small>Référence : {html.escape(fm.reference)}</small>"
-        )
+            self.formula_form.addRow(f"{v.symbol} [{v.unit}]  {v.description}", edit)
+        self.formula_info.setText(f"{fm.result.symbol} = {fm.expression}   [{fm.result.unit}]\n{fm.description}\n"
+                                  f"Référence : {fm.reference}")
         self.formula_result.clear()
 
     def _formula_eval(self) -> None:
         fm = self.session.formulas.get(self.formula_box.currentData())
         try:
             values = {k: float(e.text().replace(",", ".")) for k, e in self.formula_inputs.items()}
-            self.formula_result.setText(f"<b>{fm.result.symbol} = {fm.evaluate(**values):.6g} {fm.result.unit}</b>")
+            self.formula_result.setText(f"{fm.result.symbol} = {fm.evaluate(**values):.6g} {fm.result.unit}")
         except Exception as exc:  # saisie invalide : message, pas de plantage
-            self.formula_result.setText(f"<span style='color:#B00020'>{html.escape(str(exc))}</span>")
+            self.formula_result.setText(f"Erreur : {exc}")
 
-    # --- projet <-> formulaire ----------------------------------------------
-    def load_project(self, project: Project) -> None:
+    # =========================================================== état du projet
+    def _set_project(self, project: Project | None) -> None:
         self.project = project
-        self.name_edit.setText(project.name)
-        self._select(self.material_box, project.material)
-        self._select(self.machine_box, project.machine)
-        self._select(self.post_box, project.postprocessor)
-        self.qty_spin.setValue(project.quantity)
-        self.stock_d.setValue(project.stock.diameter)
-        self.stock_l.setValue(project.stock.length)
-        self.stock_face.setValue(project.stock.face_allowance)
-        self.table.setRowCount(0)
-        for s in project.part.sections:
-            self._append_row(s)
-        self.parting.setChecked(project.part.parting_off)
-        self._update_title()
-        self.compute()
-
-    @staticmethod
-    def _select(box: QComboBox, key: str) -> None:
-        idx = box.findData(key)
-        if idx >= 0:
-            box.setCurrentIndex(idx)
-
-    def _append_row(self, s: Section) -> None:
-        r = self.table.rowCount()
-        self.table.insertRow(r)
-        for c, val in enumerate([f"{s.diameter:g}", f"{s.length:g}", f"{s.chamfer:g}", s.tolerance or ""]):
-            self.table.setItem(r, c, QTableWidgetItem(val))
-
-    def add_section(self) -> None:
-        last_d = 20.0
-        if self.table.rowCount():
-            try:
-                last_d = float(self.table.item(self.table.rowCount() - 1, 0).text().replace(",", ".")) + 5
-            except (AttributeError, ValueError):
-                pass
-        self._append_row(Section(last_d, 10, 0.5))
-
-    def remove_section(self) -> None:
-        rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
-        for r in rows or [self.table.rowCount() - 1]:
-            if r >= 0:
-                self.table.removeRow(r)
-
-    def form_to_project(self) -> Project:
-        sections = []
-        for r in range(self.table.rowCount()):
-            def cell(c: int) -> str:
-                item = self.table.item(r, c)
-                return item.text().strip().replace(",", ".") if item else ""
-            try:
-                sections.append(Section(float(cell(0)), float(cell(1)), float(cell(2) or 0), cell(3) or None))
-            except ValueError as exc:
-                raise ProjectError(f"Tronçon {r + 1} : valeur non numérique ({exc}).") from exc
-        p = self.project
-        p.name = self.name_edit.text().strip() or "Sans nom"
-        p.material = self.material_box.currentData()
-        p.machine = self.machine_box.currentData()
-        p.postprocessor = self.post_box.currentData()
-        p.quantity = self.qty_spin.value()
-        p.stock = Stock(self.stock_d.value(), self.stock_l.value(), self.stock_face.value())
-        p.part = TurnedPart(sections, self.parting.isChecked())
-        return p
-
-    # --- actions -------------------------------------------------------------
-    def compute(self, write: bool = False) -> None:
-        try:
-            project = self.form_to_project()
-            self.result = build(project, self.session, write=write and project.path is not None, with_cad=write)
-        except PlanError as exc:
-            self._show_errors(exc.errors)
-            return
-        except ProjectError as exc:
-            self._show_errors([str(exc)])
-            return
-        r = self.result
-        self.view.set_plan(r.plan)
-        self.program_text.setPlainText(r.program)
-        self._fill_gamme(r)
-        self.summary.setHtml(self._summary_html(r))
-        state = "Programme contrôlé : OK" if r.simulation.ok else "Programme contrôlé : ERREURS"
-        self.statusBar().showMessage(f"{state}  ·  cycle {r.plan.costs['cycle_min']:.2f} min  ·  "
-                                     f"coût unitaire {r.plan.costs['unit_cost']:.2f} €")
-
-    def _show_errors(self, errors: list[str]) -> None:
         self.result = None
-        self.view.set_message("Le projet n'est pas usinable tel quel :\n\n" + "\n".join(f"• {e}" for e in errors))
-        self.summary.setHtml("<h3 style='color:#B00020'>À corriger</h3><ul>"
-                             + "".join(f"<li>{html.escape(e)}</li>" for e in errors) + "</ul>")
+        self.dirty = False
+        self._selection = None
+        has = project is not None
+        self.stack.setCurrentIndex(1 if has else 0)
+        for key in ("save", "saveas", "close", "export", "outdir", "delete", "up", "down", "suppress", "rebuild",
+                    "iso", "front", "top", "right", "fit", "stock", "edges"):
+            self.actions_[key].setEnabled(has)
+        is_part = has and project.kind == "part"
+        self.actions_["import"].setEnabled(is_part)
+        for act in self.part_menu_actions:
+            act.setEnabled(is_part)
+        for act in self.turning_menu_actions:
+            act.setEnabled(has and not is_part)
+        self.views.setTabVisible(1, has and not is_part)
+        for dock in (self.tree_dock, self.props_dock, self.output_dock):
+            dock.setEnabled(has)
+        self._fill_insert_toolbar()
+        self.tree.clear()
+        self.props_scroll.setWidget(QWidget())
+        self.messages.clear()
+        self.summary.clear()
         self.program_text.clear()
         self.gamme_table.setRowCount(0)
-        self.tabs.setCurrentWidget(self.summary)
-        self.statusBar().showMessage("Projet à corriger")
+        if has:
+            self.proofs.set_calculations(project.calculations)
+            self._rebuild_tree()
+            self.refresh(reframe=True)
+        else:
+            self.proofs.set_calculations([])
+            self.viewer.clear()
+            self.status_info.clear()
+            self.statusBar().showMessage("Prêt")
+        self._update_title()
 
-    def _fill_gamme(self, r: BuildResult) -> None:
+    def _update_title(self) -> None:
+        if self.project is None:
+            self.setWindowTitle("Konvergo")
+            return
+        where = str(self.project.path) if self.project.path else "non enregistré"
+        self.setWindowTitle(f"{self.project.name}{' *' if self.dirty else ''} — {where} — Konvergo")
+
+    def mark_dirty(self) -> None:
+        self.dirty = True
+        self._update_title()
+        self._timer.start()
+
+    def _proofs_changed(self) -> None:
+        if self.project is None:
+            return
+        try:
+            self.project.calculations = self.proofs.calculations()
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc), 5000)
+            return
+        self.mark_dirty()
+
+    # =========================================================== arbre de construction
+    def _item(self, parent, text: str, ico: str, key: tuple | None) -> QTreeWidgetItem:
+        it = QTreeWidgetItem(parent, [text])
+        it.setIcon(0, icon(ico))
+        it.setData(0, Qt.UserRole, key)
+        return it
+
+    def _rebuild_tree(self) -> None:
+        p = self.project
+        keep = self._selection
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        root = self._item(self.tree, p.name, "turning" if p.kind == "turning" else "part", ("project",))
+        self._item(root, "Fabrication", "material", ("fab",))
+        if p.kind == "turning":
+            self._item(root, f"Brut  Ø{p.stock.diameter:g} × {p.stock.length:g}", "stock", ("stock",))
+            sec = self._item(root, "Tronçons", "std:SP_DirIcon", ("folder", "sections"))
+            for i, s in enumerate(p.part.sections):
+                tol = f" {s.tolerance}" if s.tolerance else ""
+                self._item(sec, f"Tronçon {i + 1}  Ø{s.diameter:g}{tol} × {s.length:g}", "section", ("section", i))
+            gro = self._item(root, "Gorges", "std:SP_DirIcon", ("folder", "grooves"))
+            for i, g in enumerate(p.part.grooves):
+                self._item(gro, f"Gorge {i + 1}  à {g.z:g} · l {g.width:g} · Ø{g.diameter:g}", "groove", ("groove", i))
+            hol = self._item(root, "Perçage axial", "std:SP_DirIcon", ("folder", "holes"))
+            for i, h in enumerate(p.part.holes):
+                self._item(hol, f"Perçage Ø{h.diameter:g} × {h.depth:g}", "drill", ("hole", i))
+            thr = self._item(root, "Filetages", "std:SP_DirIcon", ("folder", "threads"))
+            for i, t in enumerate(p.part.threads):
+                d = p.part.sections[t.section - 1].diameter if 1 <= t.section <= len(p.part.sections) else 0
+                self._item(thr, f"M{d:g}×{t.pitch:g}  sur tronçon {t.section}, l {t.length:g}", "thread", ("thread", i))
+            self.gamme_item = self._item(root, "Gamme d'usinage", "gamme", ("gamme",))
+        else:
+            self._item(root, "Paramètres", "params", ("params",))
+            for i, f in enumerate(p.model.features):
+                self._item(root, f.name, FEATURE_ICONS.get(f.type, "part"), ("feature", i))
+        self.tree.expandAll()
+        self.tree.blockSignals(False)
+        self._refresh_tree_status()
+        target = self._find_item(keep) if keep else None
+        self.tree.setCurrentItem(target or root)
+
+    def _find_item(self, key: tuple) -> QTreeWidgetItem | None:
+        def walk(item):
+            if item.data(0, Qt.UserRole) == key:
+                return item
+            for k in range(item.childCount()):
+                hit = walk(item.child(k))
+                if hit:
+                    return hit
+            return None
+
+        for k in range(self.tree.topLevelItemCount()):
+            hit = walk(self.tree.topLevelItem(k))
+            if hit:
+                return hit
+        return None
+
+    def _refresh_tree_status(self) -> None:
+        """Icônes d'état des fonctions (erreur, désactivée) et opérations de la gamme."""
+        if self.project is None:
+            return
+        if self.project.kind == "part":
+            log = {s.index: s for s in self.result.model.log} if self.result is not None else {}
+            for i, f in enumerate(self.project.model.features):
+                it = self._find_item(("feature", i))
+                if it is None:
+                    continue
+                st = log.get(i)
+                it.setText(0, f.name)
+                if f.suppressed:
+                    it.setIcon(0, icon("suppressed"))
+                    it.setForeground(0, Qt.gray)
+                elif st is not None and not st.ok:
+                    it.setIcon(0, icon("error"))
+                    it.setToolTip(0, st.message)
+                else:
+                    it.setIcon(0, icon(FEATURE_ICONS.get(f.type, "part")))
+                    it.setToolTip(0, "")
+                    it.setForeground(0, self.tree.palette().text())
+        else:
+            gi = getattr(self, "gamme_item", None)
+            if gi is not None:
+                gi.takeChildren()
+                plan = getattr(self.result, "plan", None)
+                for op in (plan.operations if plan else []):
+                    self._item(gi, f"{op.phase}  {op.name}  ({op.tool_id})", "gamme", ("op", op.phase))
+                gi.setExpanded(True)
+
+    def _select(self, item: QTreeWidgetItem | None) -> None:
+        if item is None or self.project is None:
+            return
+        key = item.data(0, Qt.UserRole)
+        self._selection = key
+        p = self.project
+        editor: QWidget
+        kind = key[0] if key else ""
+        if kind == "fab":
+            editor = FabricationEditor(p, self.session, p.kind == "turning")
+            editor.changed.connect(self._structure_changed_soft)
+            editor.new_material.connect(self.new_material)
+        elif kind == "stock":
+            editor = RecordEditor("Brut (barre)", p.stock, [
+                ("diameter", "Diamètre", "float", 1, 500, " mm"), ("length", "Longueur", "float", 1, 3000, " mm"),
+                ("face_allowance", "Surépaisseur de face", "float", 0, 20, " mm")])
+            editor.changed.connect(self._structure_changed_soft)
+        elif kind == "section":
+            editor = RecordEditor(f"Tronçon {key[1] + 1}", p.part.sections[key[1]], [
+                ("diameter", "Diamètre", "float", 0.1, 500, " mm"), ("length", "Longueur", "float", 0.1, 2000, " mm"),
+                ("chamfer", "Chanfrein à 45° (arête droite)", "float", 0, 20, " mm"),
+                ("tolerance", "Tolérance ISO", "tol", 0, 0, "")],
+                "Les tronçons vont de la face Z0 (à droite) vers le mandrin, diamètres croissants.")
+            editor.changed.connect(self._structure_changed_soft)
+        elif kind == "groove":
+            editor = RecordEditor(f"Gorge {key[1] + 1}", p.part.grooves[key[1]], [
+                ("z", "Position du flanc droit (depuis Z0)", "float", 0, 2000, " mm"),
+                ("width", "Largeur", "float", 0.1, 100, " mm"), ("diameter", "Diamètre de fond", "float", 0.1, 500, " mm")],
+                "Usinée par plongées successives avec l'outil à gorge (largeur ≥ largeur d'outil).")
+            editor.changed.connect(self._structure_changed_soft)
+        elif kind == "hole":
+            editor = RecordEditor("Perçage axial", p.part.holes[key[1]], [
+                ("diameter", "Diamètre", "float", 0.5, 200, " mm"), ("depth", "Profondeur cylindrique", "float", 0.1, 1000, " mm"),
+                ("tip_angle", "Angle de pointe du foret", "float", 60, 180, " °")],
+                "Percé depuis la face Z0, sur l'axe, avec débourrages.")
+            editor.changed.connect(self._structure_changed_soft)
+        elif kind == "thread":
+            editor = RecordEditor(f"Filetage {key[1] + 1}", p.part.threads[key[1]], [
+                ("section", "Tronçon n°", "int", 1, 99, ""), ("pitch", "Pas ISO", "float", 0.2, 10, " mm"),
+                ("length", "Longueur filetée", "float", 0.5, 1000, " mm")],
+                "Filetage extérieur ISO métrique, cycle G76 (à vérifier sur la commande).")
+            editor.changed.connect(self._structure_changed_soft)
+        elif kind == "params":
+            values = self.result.model.params if self.result is not None else {}
+            err = "; ".join(self.result.model.errors) if self.result is not None else ""
+            editor = ParamsEditor(p.model, values, err)
+            editor.changed.connect(self.mark_dirty)
+        elif kind == "feature":
+            feat = p.model.features[key[1]]
+            status = ""
+            if self.result is not None:
+                st = next((s for s in self.result.model.log if s.index == key[1]), None)
+                if st is not None and not st.ok:
+                    status = f"Erreur : {st.message}"
+            editor = FeatureEditor(feat, FEATURE_TYPES[feat.type], status)
+            editor.changed.connect(self._feature_edited)
+        elif kind == "op":
+            plan = getattr(self.result, "plan", None)
+            op = next((o for o in plan.operations if o.phase == key[1]), None) if plan else None
+            text = "" if op is None else (
+                f"Outil : {html.escape(op.tool.get('name', op.tool_id))}<br>N = {op.rpm} tr/min · f = {op.feed:g} mm/tr · "
+                f"Vc = {op.vc:.0f} m/min<br>Temps : {op.time_min:.2f} min<br><br>" + "<br>".join(html.escape(n) for n in op.notes))
+            editor = InfoPanel(f"Phase {key[1]}", text)
+        elif kind == "folder":
+            helps = {"sections": ("Tronçons", "Insertion > Tournage > Tronçon (Ctrl+T)."),
+                     "grooves": ("Gorges", "Insertion > Tournage > Gorge."),
+                     "holes": ("Perçage axial", "Insertion > Tournage > Perçage axial (un seul pour l'instant)."),
+                     "threads": ("Filetages", "Insertion > Tournage > Filetage.")}
+            t, h = helps[key[1]]
+            editor = InfoPanel(t, h)
+        else:
+            editor = InfoPanel(p.name, f"{KINDS[p.kind]}<br>{html.escape(str(p.path) if p.path else 'Non enregistré')}"
+                                       f"<br><br>{html.escape(p.notes)}")
+        self.props_scroll.setWidget(editor)
+
+    def _tree_menu(self, pos) -> None:
+        item = self.tree.itemAt(pos)
+        if item is None or self.project is None:
+            return
+        self.tree.setCurrentItem(item)
+        key = item.data(0, Qt.UserRole) or ("",)
+        menu = QMenu(self)
+        if key[0] == "folder":
+            add = {"sections": self.actions_["t:section"], "grooves": self.actions_["t:groove"],
+                   "holes": self.actions_["t:hole"], "threads": self.actions_["t:thread"]}[key[1]]
+            menu.addAction(add)
+        if key[0] in ("section", "groove", "hole", "thread", "feature"):
+            menu.addActions([self.actions_["up"], self.actions_["down"]] if key[0] in ("section", "feature") else [])
+            if key[0] == "feature":
+                menu.addAction(self.actions_["suppress"])
+            menu.addSeparator()
+            menu.addAction(self.actions_["delete"])
+        if self.project.kind == "part" and key[0] in ("project", "feature", "params"):
+            ins = menu.addMenu("Insérer")
+            ins.addActions(self.part_menu_actions)
+        if not menu.isEmpty():
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _structure_changed_soft(self) -> None:
+        """Une valeur a changé : on rafraîchit les libellés de l'arbre et on relance le calcul."""
+        self.mark_dirty()
+        QTimer.singleShot(0, self._relabel_tree)
+
+    def _relabel_tree(self) -> None:
+        if self.project is None:
+            return
+        p = self.project
+        for k in range(self.tree.topLevelItemCount()):
+            self.tree.topLevelItem(k).setText(0, p.name)
+        if p.kind == "turning":
+            it = self._find_item(("stock",))
+            if it:
+                it.setText(0, f"Brut  Ø{p.stock.diameter:g} × {p.stock.length:g}")
+            for i, s in enumerate(p.part.sections):
+                it = self._find_item(("section", i))
+                if it:
+                    tol = f" {s.tolerance}" if s.tolerance else ""
+                    it.setText(0, f"Tronçon {i + 1}  Ø{s.diameter:g}{tol} × {s.length:g}")
+            for i, g in enumerate(p.part.grooves):
+                it = self._find_item(("groove", i))
+                if it:
+                    it.setText(0, f"Gorge {i + 1}  à {g.z:g} · l {g.width:g} · Ø{g.diameter:g}")
+            for i, h in enumerate(p.part.holes):
+                it = self._find_item(("hole", i))
+                if it:
+                    it.setText(0, f"Perçage Ø{h.diameter:g} × {h.depth:g}")
+
+    def _feature_edited(self) -> None:
+        self.mark_dirty()
+        self._relabel_features()
+
+    def _relabel_features(self) -> None:
+        for i, f in enumerate(self.project.model.features):
+            it = self._find_item(("feature", i))
+            if it:
+                it.setText(0, f.name)
+
+    # =========================================================== édition
+    def _after_structure_change(self, select: tuple | None) -> None:
+        self._selection = select
+        self.mark_dirty()
+        self._rebuild_tree()
+
+    def add_section(self) -> None:
+        secs = self.project.part.sections
+        d = min((secs[-1].diameter + 6) if secs else 20.0, self.project.stock.diameter)
+        secs.append(Section(d, 20.0, 0.5))
+        self._after_structure_change(("section", len(secs) - 1))
+
+    def add_groove(self) -> None:
+        part = self.project.part
+        if not part.sections:
+            QMessageBox.information(self, "Konvergo", "Ajoute d'abord un tronçon.")
+            return
+        # par défaut : gorge de dégagement en bout du premier tronçon (fin de filet)
+        a, b = part.section_span(0)
+        s = part.sections[0]
+        width = 3.0
+        part.grooves.append(Groove(round(max(b - width, a + s.chamfer), 2), width, round(s.diameter - 3, 2)))
+        self._after_structure_change(("groove", len(part.grooves) - 1))
+
+    def add_hole(self) -> None:
+        part = self.project.part
+        if part.holes:
+            QMessageBox.information(self, "Konvergo", "Un seul perçage axial est géré pour l'instant.")
+            return
+        if not part.sections:
+            QMessageBox.information(self, "Konvergo", "Ajoute d'abord un tronçon.")
+            return
+        d1 = part.sections[0].diameter - 2 * part.sections[0].chamfer
+        part.holes.append(AxialHole(round(max(min(8.0, d1 - 6), 2.0), 1), round(min(15.0, part.total_length / 3), 1)))
+        self._after_structure_change(("hole", 0))
+
+    def add_thread(self) -> None:
+        part = self.project.part
+        if not part.sections:
+            QMessageBox.information(self, "Konvergo", "Ajoute d'abord un tronçon.")
+            return
+        s = part.sections[0]
+        pitch = min(ISO_COARSE, key=lambda dp: abs(dp[0] - s.diameter))[1]
+        a, b = part.section_span(0)
+        length = s.length - s.chamfer - 2
+        relief = [g.z for g in part.grooves if a <= g.z < b]  # on s'arrête devant la gorge de dégagement
+        if relief:
+            length = min(relief) - a
+        part.threads.append(Thread(1, pitch, round(max(length, 1), 1)))
+        self._after_structure_change(("thread", len(part.threads) - 1))
+
+    def insert_feature(self, key: str, params: dict | None = None) -> None:
+        if self.project is None or self.project.kind != "part":
+            return
+        ft = FEATURE_TYPES[key]
+        values = ft.defaults()
+        shape = self.result.model.shape if self.result is not None else None
+        if shape is not None and key in ("hole", "extrude"):
+            x0, y0, z0, x1, y1, z1 = bounding_box(shape)
+            if key == "hole":
+                values["positions"] = f"{(x0 + x1) / 2:g},{(y0 + y1) / 2:g},{z1:g}"
+            else:
+                values["offset"] = f"{z1:g}"
+        if params:
+            values.update(params)
+        feats = self.project.model.features
+        n = sum(1 for f in feats if f.type == key) + 1
+        feats.append(Feature(key, f"{ft.label} {n}", values))
+        self._after_structure_change(("feature", len(feats) - 1))
+
+    def _selected_key(self) -> tuple | None:
+        it = self.tree.currentItem()
+        return it.data(0, Qt.UserRole) if it else None
+
+    def delete_selected(self) -> None:
+        key = self._selected_key()
+        if not key or self.project is None:
+            return
+        lists = self._lists()
+        if key[0] not in lists:
+            return
+        lst = lists[key[0]]
+        lst.pop(key[1])
+        self._after_structure_change(None)
+
+    def move_selected(self, delta: int) -> None:
+        key = self._selected_key()
+        lists = self._lists()
+        if not key or key[0] not in ("section", "feature"):
+            return
+        lst = lists[key[0]]
+        i, j = key[1], key[1] + delta
+        if 0 <= j < len(lst):
+            lst[i], lst[j] = lst[j], lst[i]
+            self._after_structure_change((key[0], j))
+
+    def toggle_suppress(self) -> None:
+        key = self._selected_key()
+        if key and key[0] == "feature":
+            f = self.project.model.features[key[1]]
+            f.suppressed = not f.suppressed
+            self.mark_dirty()
+            self._refresh_tree_status()
+
+    def _lists(self) -> dict:
+        p = self.project
+        if p.kind == "part":
+            return {"feature": p.model.features}
+        return {"section": p.part.sections, "groove": p.part.grooves, "hole": p.part.holes, "thread": p.part.threads}
+
+    # =========================================================== calcul
+    def refresh(self, reframe: bool = False) -> None:
+        self._timer.stop()
+        p = self.project
+        if p is None:
+            return
+        msgs: list[tuple[str, str, str]] = []
+        if p.kind == "part":
+            self.result = build_part(p, self.session, write=False)
+            r = self.result
+            self.viewer.set_shape(r.model.shape, reframe=reframe)
+            for err in r.model.errors:
+                msgs.append(("error", err, "Paramètres"))
+            for st in r.model.log:
+                if st.suppressed:
+                    msgs.append(("suppressed", "Fonction désactivée", st.name))
+                elif not st.ok:
+                    msgs.append(("error", st.message, st.name))
+            if not p.model.features:
+                msgs.append(("warning", "Modèle vide : Insertion > Modeleur 3D > Bloc pour commencer.", p.name))
+            self._fill_proofs_messages(r.calculations, msgs)
+            self.summary.setHtml(self._part_summary(r))
+            info = (f"Volume {r.model.volume_mm3 / 1000:.2f} cm³ · masse {r.mass_kg:.3f} kg"
+                    if r.model.shape is not None else "Aucun solide")
+            self.status_info.setText(info)
+        else:
+            self.viewer.set_turning(p.part, p.stock, reframe=reframe)
+            self.result = None
+            if not p.part.sections:
+                msgs.append(("warning", "Pièce vide : Insertion > Tournage > Tronçon (Ctrl+T) pour commencer.", p.name))
+                self.profile.set_message("Pièce vide.")
+                self._clear_turning_outputs()
+                self.status_info.setText("")
+            else:
+                try:
+                    self.result = build(p, self.session, write=False, with_cad=False)
+                except (PlanError, ProjectError) as exc:
+                    errors = exc.errors if isinstance(exc, PlanError) else [str(exc)]
+                    msgs += [("error", e, "Pièce") for e in errors]
+                    self.profile.set_message("Le projet n'est pas usinable tel quel :\n\n" + "\n".join(f"• {e}" for e in errors))
+                    self._clear_turning_outputs()
+                    self.status_info.setText("À corriger")
+                if self.result is not None:
+                    r = self.result
+                    self.profile.set_plan(r.plan)
+                    self.program_text.setPlainText(r.program)
+                    self._fill_gamme(r)
+                    msgs += [("error", e, "Simulation") for e in r.simulation.errors]
+                    msgs += [("warning", w, "Méthodes") for w in r.plan.warnings]
+                    msgs += [("info", n, "Simulation") for n in r.simulation.notes]
+                    msgs += [("ok", c, "Simulation") for c in r.simulation.checks]
+                    self._fill_proofs_messages(r.calculations, msgs)
+                    self.summary.setHtml(self._turning_summary(r))
+                    c = r.plan.costs
+                    self.status_info.setText(f"Cycle {c['cycle_min']:.2f} min · {c['unit_cost']:.2f} €/pièce · "
+                                             f"{'programme OK' if r.simulation.ok else 'programme en ERREUR'}")
+        self._fill_messages(msgs)
+        self._refresh_tree_status()
+        n_err = sum(1 for m in msgs if m[0] == "error")
+        self.statusBar().showMessage("Prêt" if not n_err else f"{n_err} erreur(s) : voir Sortie > Messages")
+        if self._selection and self._selection[0] in ("params", "feature", "op"):
+            pass  # l'éditeur ouvert garde la saisie en cours ; l'état s'affiche dans l'arbre et les messages
+        self._update_title()
+
+    def _fill_proofs_messages(self, calcs, msgs) -> None:
+        self.proofs.set_results(calcs)
+        for c in calcs:
+            if not c.ok:
+                msgs.append(("error", f"Preuve non conforme : {c.message}", c.label))
+
+    def _clear_turning_outputs(self) -> None:
+        self.program_text.clear()
+        self.gamme_table.setRowCount(0)
+        self.proofs.set_results([])
+        self.summary.clear()
+
+    def _fill_messages(self, msgs) -> None:
+        self.messages.clear()
+        order = {"error": 0, "warning": 1, "info": 2, "suppressed": 3, "ok": 4}
+        for level, text, source in sorted(msgs, key=lambda m: order.get(m[0], 9)):
+            it = QTreeWidgetItem(self.messages, ["", text, source])
+            it.setIcon(0, icon({"info": "std:SP_MessageBoxInformation"}.get(level, level)))
+            it.setToolTip(1, text)
+
+    def _fill_gamme(self, r) -> None:
         ops = r.plan.operations
         self.gamme_table.setRowCount(len(ops))
         for i, op in enumerate(ops):
-            vals = [op.phase, op.name, op.tool_id, op.rpm, f"{op.feed:g}", f"{op.vc:.0f}", f"{op.time_min:.2f}"]
-            for c, v in enumerate(vals):
+            for c, v in enumerate([op.phase, op.name, op.tool_id, op.rpm, f"{op.feed:g}", f"{op.vc:.0f}", f"{op.time_min:.2f}"]):
                 self.gamme_table.setItem(i, c, QTableWidgetItem(str(v)))
 
-    def _summary_html(self, r: BuildResult) -> str:
-        c = r.plan.costs
-        e = html.escape
-        parts = [
-            f"<h3>{e(self.project.name)}</h3>",
-            f"<p><b>Temps de cycle</b> {c['cycle_min']:.2f} min &nbsp; <b>Coût unitaire</b> {c['unit_cost']:.2f} € "
-            f"(machine {c['machine_cost']:.2f} €, matière {c['material_cost']:.2f} €) &nbsp; "
-            f"<b>Série</b> {self.project.quantity} pièces : {c['batch_cost']:.2f} €</p>",
-            f"<p>Masse pièce finie {c['part_mass_kg']:.3f} kg ; brut {c['stock_mass_kg']:.3f} kg. "
-            f"Rugosité théorique en finition Rt ≈ {r.plan.finish_roughness_um:.1f} µm.</p>",
-            "<h4>Contrôle du programme</h4><ul>",
-            *[f"<li style='color:#1B7F3B'>✓ {e(x)}</li>" for x in r.simulation.checks],
-            *[f"<li style='color:#B00020'>✗ {e(x)}</li>" for x in r.simulation.errors],
-            "</ul>",
-        ]
-        if r.calculations:
-            parts.append("<h4>Calculs de bureau d'études</h4><ul>")
-            for calc in r.calculations:
-                val = "—" if calc.value is None else f"{calc.value:.4g} {e(calc.unit)}"
-                color = "#1B7F3B" if calc.ok else "#B00020"
-                verdict = "OK" if calc.ok else f"non conforme : {e(calc.message)}"
-                parts.append(f"<li>{e(calc.label)} : <b>{val}</b> <span style='color:{color}'>{verdict}</span></li>")
-            parts.append("</ul>")
-        if r.plan.warnings:
-            parts.append("<h4>Points d'attention</h4><ul>" + "".join(f"<li>{e(w)}</li>" for w in r.plan.warnings) + "</ul>")
-        if self.project.path is None:
-            parts.append("<p><i>Projet non enregistré : « Enregistrer » écrit le STEP, la gamme et le programme dans le dossier du projet.</i></p>")
-        elif r.files:
-            parts.append("<p>Fichiers : " + ", ".join(e(str(p.name)) for p in r.files.values()) + "</p>")
-        parts.append("<p><small>Estimation : conditions de coupe et programme à valider par une personne qualifiée, "
-                     "et à simuler sur la commande avant usinage.</small></p>")
-        return "".join(parts)
+    @staticmethod
+    def _table(rows: list[tuple[str, str]]) -> str:
+        body = "".join(f"<tr><td style='padding:2px 14px 2px 0'>{html.escape(k)}</td><td><b>{v}</b></td></tr>" for k, v in rows)
+        return f"<table cellspacing='0'>{body}</table>"
 
-    def _update_title(self) -> None:
-        where = str(self.project.path) if self.project.path else "non enregistré"
-        self.setWindowTitle(f"Konvergo · {self.project.name} ({where})")
+    def _proofs_html(self, calcs) -> str:
+        if not calcs:
+            return "<p>Aucune preuve : onglet « Preuves » pour en ajouter.</p>"
+        rows = []
+        for c in calcs:
+            val = "—" if c.value is None else f"{c.value:.4g} {html.escape(c.unit)}"
+            verdict = "<span style='color:#107C10'>conforme</span>" if c.ok else \
+                f"<span style='color:#C42B1C'>non conforme ({html.escape(c.message)})</span>"
+            rows.append((c.label, f"{val} — {verdict}"))
+        return self._table(rows)
+
+    def _turning_summary(self, r) -> str:
+        c = r.plan.costs
+        rows = [
+            ("Matière", html.escape(r.plan.material.get("name", r.plan.material_id))),
+            ("Temps de cycle", f"{c['cycle_min']:.2f} min ({r.plan.tool_changes} changements d'outil)"),
+            ("Coût unitaire", f"{c['unit_cost']:.2f} € (machine {c['machine_cost']:.2f} €, matière {c['material_cost']:.2f} €)"),
+            ("Série", f"{self.project.quantity} pièce(s) : {c['batch_cost']:.2f} €"),
+            ("Masse pièce / brut", f"{c['part_mass_kg']:.3f} kg / {c['stock_mass_kg']:.3f} kg"),
+            ("Rugosité théorique", f"Rt ≈ {r.plan.finish_roughness_um:.1f} µm"),
+            ("Programme", "contrôlé, conforme" if r.simulation.ok else "<span style='color:#C42B1C'>en erreur</span>"),
+        ]
+        return f"<h3>{html.escape(self.project.name)}</h3>{self._table(rows)}<h4>Preuves</h4>{self._proofs_html(r.calculations)}"
+
+    def _part_summary(self, r) -> str:
+        m = r.model
+        rows = [("Matière", html.escape(self.session.library.material(self.project.material).get("name", "")))]
+        if m.shape is not None:
+            x0, y0, z0, x1, y1, z1 = m.bbox
+            rows += [
+                ("Volume", f"{m.volume_mm3:.1f} mm³"),
+                ("Masse", f"{r.mass_kg:.3f} kg"),
+                ("Encombrement", f"{x1 - x0:.1f} × {y1 - y0:.1f} × {z1 - z0:.1f} mm"),
+                ("Brut estimé (+3 mm/face)", f"{' × '.join(f'{v:g}' for v in r.stock_dims)} mm, {r.stock_mass_kg:.3f} kg, "
+                                             f"{r.material_cost:.2f} €"),
+            ]
+        ok = sum(1 for s in m.log if s.ok and not s.suppressed)
+        rows.append(("Fonctions", f"{ok} / {len(m.log)} reconstruites"))
+        note = ("<p><i>Gamme et programme de fraisage : prévus dans une phase ultérieure (voir la feuille de route).</i></p>")
+        return f"<h3>{html.escape(self.project.name)}</h3>{self._table(rows)}<h4>Preuves</h4>{self._proofs_html(r.calculations)}{note}"
+
+    # =========================================================== fichiers
+    def _confirm_discard(self) -> bool:
+        if self.project is None or not self.dirty:
+            return True
+        ans = QMessageBox.question(self, "Konvergo", f"Enregistrer les modifications de « {self.project.name} » ?",
+                                   QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if ans == QMessageBox.Save:
+            return self.save_project()
+        return ans == QMessageBox.Discard
 
     def new_project(self) -> None:
-        example = Project.load(EXAMPLE)
-        example.path = None
-        example.name = "Nouveau projet"
-        self.load_project(example)
+        if not self._confirm_discard():
+            return
+        dlg = NewProjectDialog(self.session.library, self)
+        if dlg.exec() and dlg.project is not None:
+            remember_project(dlg.project.path)
+            self._set_project(dlg.project)
 
     def open_project(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Ouvrir un dossier de projet Konvergo")
-        if not folder:
+        folder = QFileDialog.getExistingDirectory(self, "Ouvrir un projet Konvergo (dossier contenant konvergo.json)")
+        if folder:
+            self.open_path(Path(folder))
+
+    def open_path(self, path: Path) -> None:
+        if not self._confirm_discard():
             return
         try:
-            self.load_project(Project.load(folder))
+            project = Project.load(path)
         except ProjectError as exc:
             QMessageBox.warning(self, "Konvergo", str(exc))
+            return
+        remember_project(project.path)
+        self._set_project(project)
 
-    def save_project(self) -> None:
+    def open_example(self, key: str) -> None:
+        if not self._confirm_discard():
+            return
+        project = Project.load(data_dir() / "examples" / key)
+        project.path = None  # copie non enregistrée : l'exemple installé n'est jamais modifié
+        self._set_project(project)
+
+    def close_project(self) -> None:
+        if self._confirm_discard():
+            self._set_project(None)
+
+    def save_project(self) -> bool:
+        if self.project is None:
+            return False
         if self.project.path is None:
-            self.save_project_as()
-            return
+            return self.save_project_as()
         try:
-            self.form_to_project().save()
-        except ProjectError as exc:
-            QMessageBox.warning(self, "Konvergo", str(exc))
-            return
-        self.compute(write=True)
+            self.project.save()
+            if self.project.kind == "part":
+                self.result = build_part(self.project, self.session, write=True)
+                files = self.result.files
+            else:
+                files = build(self.project, self.session, write=True).files if self.project.part.sections else {}
+        except (ProjectError, PlanError, OSError) as exc:
+            QMessageBox.warning(self, "Konvergo", f"Projet enregistré, mais résultats non écrits :\n{exc}")
+            files = {}
+        self.dirty = False
+        remember_project(self.project.path)
         self._update_title()
+        self.statusBar().showMessage(f"Enregistré : {self.project.path}"
+                                     + (f" ({', '.join(f.name for f in files.values())})" if files else ""), 8000)
+        return True
 
-    def save_project_as(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Choisir (ou créer) le dossier du projet")
+    def save_project_as(self) -> bool:
+        if self.project is None:
+            return False
+        folder = QFileDialog.getExistingDirectory(self, "Enregistrer le projet dans le dossier…")
         if not folder:
+            return False
+        target = Path(folder)
+        if (target / "konvergo.json").exists() and target != self.project.path:
+            if QMessageBox.question(self, "Konvergo", "Ce dossier contient déjà un projet. Le remplacer ?") != QMessageBox.Yes:
+                return False
+        self.project.path = target
+        return self.save_project()
+
+    def import_step(self) -> None:
+        if self.project is None or self.project.kind != "part":
             return
-        self.project.path = Path(folder)
-        self.save_project()
+        path, _ = QFileDialog.getOpenFileName(self, "Importer un fichier STEP", "", "STEP (*.step *.stp)")
+        if not path:
+            return
+        src = Path(path)
+        file_ref = str(src)
+        if self.project.path is not None:  # copie dans le projet : il reste autonome et versionnable
+            dest_dir = self.project.path / "imports"
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = dest_dir / src.name
+            if src.resolve() != dest.resolve():
+                shutil.copy2(src, dest)
+            file_ref = f"imports/{src.name}"
+        self.insert_feature("import_step", {"file": file_ref})
+
+    def export_step(self) -> None:
+        if self.project is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Exporter en STEP", f"{self.project.name}.step", "STEP (*.step)")
+        if not path:
+            return
+        from konvergo.cad import export_step, write_step
+
+        try:
+            if self.project.kind == "part":
+                if self.result is None or self.result.model.shape is None:
+                    raise OSError("aucun solide à exporter")
+                write_step(self.result.model.shape, Path(path))
+            else:
+                export_step(self.project.part, Path(path))
+        except Exception as exc:
+            QMessageBox.warning(self, "Konvergo", f"Export impossible : {exc}")
+            return
+        self.statusBar().showMessage(f"STEP exporté : {path}", 8000)
 
     def open_out_dir(self) -> None:
-        if self.project.path is None:
+        if self.project is None or self.project.path is None:
             QMessageBox.information(self, "Konvergo", "Enregistre d'abord le projet.")
             return
-        out = self.project.out_dir
-        out.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
+        self.project.out_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.project.out_dir)))
+
+    # =========================================================== outils
+    def new_material(self) -> None:
+        dlg = MaterialDialog(self.session.library, self)
+        if dlg.exec() and dlg.key:
+            self.session.library = Library.load()
+            if self.project is not None:
+                self.project.material = dlg.key
+                self.mark_dirty()
+                self._select(self.tree.currentItem())
+            self.statusBar().showMessage(f"Matériau « {dlg.key} » ajouté à ta bibliothèque", 6000)
+
+    def open_user_dir(self) -> None:
+        for sub in ("formulas", "library", "plugins"):
+            (user_dir() / sub).mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(user_dir())))
+
+    def show_plugins(self) -> None:
+        lines = []
+        for p in self.session.registry.plugins:
+            state = "chargée" if p.loaded else f"désactivée : {p.error}"
+            lines.append(f"• {p.name} {p.version} — {state}\n   {p.source}")
+        QMessageBox.information(self, "Extensions",
+                                f"Dossier : {user_dir() / 'plugins'}\n\n" + "\n".join(lines)
+                                + f"\n\nPost-processeurs : {', '.join(self.session.registry.postprocessors)}")
 
     def about(self) -> None:
         QMessageBox.about(
             self, "À propos de Konvergo",
-            f"<h3>Konvergo {__version__}</h3><p>De l'idée à la fabrication dans un seul projet.</p>"
-            "<p>Logiciel libre sous licence MPL-2.0. Noyau géométrique OpenCASCADE (via build123d / OCP), "
-            "interface Qt (PySide6).</p><p>Les résultats sont des estimations à valider avant usage industriel.</p>",
+            f"<b>Konvergo {__version__}</b><br>De l'idée à la fabrication dans un seul projet.<br><br>"
+            "Logiciel libre sous licence MPL-2.0.<br>Noyau géométrique OpenCASCADE (OCP), interface Qt (PySide6), "
+            "affichage OpenGL (pyqtgraph).<br><br>Les résultats sont des estimations à valider avant usage industriel.",
         )
+
+    def closeEvent(self, event):  # noqa: N802 (API Qt)
+        if self._confirm_discard():
+            settings().setValue("geometry", self.saveGeometry())
+            settings().setValue("state", self.saveState())
+            event.accept()
+        else:
+            event.ignore()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -437,15 +1080,38 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Konvergo")
     app.setOrganizationName("Konvergo")
-    app.setStyleSheet(STYLESHEET)
+    if "windows11" in [s.lower() for s in __import__("PySide6.QtWidgets", fromlist=["QStyleFactory"]).QStyleFactory.keys()]:
+        app.setStyle("windows11")
     app.setWindowIcon(QIcon(str(data_dir() / "branding" / "app-icon.png")))
     session = Session.create()
     path = Path(argv[0]) if argv else None
     win = MainWindow(session, path)
-    win.show()
-    if os.environ.get("KONVERGO_SCREENSHOT"):  # capture d'écran automatique (tests, documentation)
-        app.processEvents()
-        win.grab().save(os.environ["KONVERGO_SCREENSHOT"])
+    geo = settings().value("geometry")
+    if geo is not None and not os.environ.get("KONVERGO_SCREENSHOT"):
+        win.restoreGeometry(geo)
+        win.restoreState(settings().value("state"))
+        fit_to_screen(win)
+        win.show()
+    elif os.environ.get("KONVERGO_SCREENSHOT"):
+        win.show()
+    else:
+        win.showMaximized()  # premier lancement : plein écran de travail
+    shot = os.environ.get("KONVERGO_SCREENSHOT")
+    if shot:  # captures d'écran automatiques (tests, documentation)
+        for _ in range(3):
+            app.processEvents()
+        example = os.environ.get("KONVERGO_SCREENSHOT_EXAMPLE")
+        if example:
+            win.open_example(example if example in EXAMPLES else "arbre-etage")
+            sel = os.environ.get("KONVERGO_SCREENSHOT_SELECT")
+            if sel:
+                kind, _, idx = sel.partition(":")
+                it = win._find_item((kind, int(idx)) if idx else (kind,))
+                if it:
+                    win.tree.setCurrentItem(it)
+            for _ in range(3):
+                app.processEvents()
+        win.grab().save(shot)
         return 0
     return app.exec()
 

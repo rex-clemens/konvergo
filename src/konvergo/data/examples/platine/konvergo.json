@@ -1,0 +1,32 @@
+{
+  "format_version": 1,
+  "kind": "part",
+  "name": "Platine de fixation (exemple)",
+  "notes": "Exemple du modeleur : paramètres, bloc, bossage, perçages répétés, congés, poche, chanfrein.",
+  "material": "S235",
+  "machine": "tour-2axes-generique",
+  "quantity": 10,
+  "model": {
+    "params": {
+      "L": "120",
+      "l": "80",
+      "e": "12",
+      "d_vis": "9",
+      "a": "12",
+      "D_bossage": "40",
+      "h_bossage": "18"
+    },
+    "features": [
+      {"type": "box", "name": "Semelle", "params": {"length": "L", "width": "l", "height": "e"}},
+      {"type": "fillet", "name": "Congés d'angle", "params": {"radius": "8", "edges": "verticales (parallèles à Z)"}},
+      {"type": "extrude", "name": "Bossage percé", "params": {"plane": "XY", "offset": "e", "sketch": "circle cx=0 cy=0 d=D_bossage\n- circle cx=0 cy=0 d=D_bossage/2", "distance": "h_bossage"}},
+      {"type": "hole", "name": "Trous de fixation", "params": {"positions": "L/2-a,l/2-a,e; -(L/2-a),l/2-a,e; L/2-a,-(l/2-a),e; -(L/2-a),-(l/2-a),e", "diameter": "d_vis", "through": true}},
+      {"type": "extrude", "name": "Lumière", "params": {"plane": "XY", "offset": "0", "sketch": "rect cx=0 cy=-25 w=40 h=10", "distance": "e", "op": "enlèvement"}},
+      {"type": "chamfer", "name": "Chanfrein du dessus", "params": {"distance": "0.5", "edges": "face du dessus"}}
+    ]
+  },
+  "calculations": [
+    {"label": "Traction dans la semelle (F = 20 kN, section l × e)", "formula": "rdm.contrainte_traction", "inputs": {"F": 20000, "S": 960}, "limit": 120},
+    {"label": "Masse maxi de la platine (kg)", "formula": "controle.grandeur", "inputs": {"x": "mass"}, "limit": 1.5}
+  ]
+}

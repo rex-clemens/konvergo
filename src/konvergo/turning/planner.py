@@ -1,18 +1,17 @@
 """Bureau des méthodes, tournage : gamme, trajectoires, temps et coûts.
 
-La gamme produite pour une première opération d'arbre étagé :
-  10 Dressage de la face (outil d'ébauche)
-  20 Chariotage d'ébauche par passes longitudinales (type cycle G71, écrit
-     en clair pour être lisible et portable d'une commande à l'autre)
-  30 Finition du contour à la cote moyenne des tolérances
-  40 Tronçonnage (si demandé)
+Gamme produite (première opération d'un arbre) :
+  10 Dressage de la face            outil d'ébauche
+  20 Perçage axial (si demandé)     foret, avec débourrages
+  30 Chariotage d'ébauche           passes longitudinales (type G71, écrit en clair)
+  40 Finition du contour            à la cote moyenne des tolérances
+  50 Gorges (si demandées)          outil à gorge, plongées successives
+  60 Filetage (si demandé)          outil à fileter, cycle G76
+  70 Tronçonnage (si demandé)
 
-Simplifications assumées de cette version (voir docs/02-architecture.md) :
-- vitesse de rotation constante par opération (G97), calculée sur le plus
-  grand diamètre usiné : sûr, mais Vc baisse sur les petits diamètres ;
-- pas de compensation de rayon d'outil (G41/G42) : sur les chanfreins,
-  l'erreur de forme est de l'ordre de 0,3 × rayon de bec ;
-- temps rapides calculés sans accélérations (sous-estimation de 5 à 15 %).
+Simplifications assumées (voir docs/02-architecture.md) : vitesse de rotation
+constante par opération (G97), pas de compensation de rayon d'outil, temps
+rapides sans accélérations.
 """
 
 from __future__ import annotations
@@ -40,6 +39,21 @@ class Move:
 
 
 @dataclass
+class ThreadCycle:
+    """Cycle de filetage G76 (forme Fanuc à deux blocs). L'outil revient au point de départ."""
+    x_root: float
+    z_end: float
+    pitch: float
+    height: float
+    first_depth: float
+    finishing_passes: int = 2
+    min_depth: float = 0.05
+    finish_allowance: float = 0.05
+    angle: int = 60
+    passes: int = 0
+
+
+@dataclass
 class Operation:
     phase: int
     name: str
@@ -49,7 +63,7 @@ class Operation:
     feed: float  # mm/tr
     vc: float  # m/min effective sur le diamètre de référence
     ref_diameter: float
-    moves: list[Move] = field(default_factory=list)
+    moves: list = field(default_factory=list)  # Move ou ThreadCycle
     notes: list[str] = field(default_factory=list)
     cut_length: float = 0.0
     cut_time_min: float = 0.0
@@ -87,8 +101,11 @@ class Plan:
     def cycle_time_min(self) -> float:
         return sum(op.time_min for op in self.operations) + self.tool_changes * self.machine.get("tool_change_s", 0) / 60
 
-    def profile(self) -> list[Point]:
-        return self.part.outer_profile(self.diameters)
+    def profile(self, grooves: bool = True) -> list[Point]:
+        return self.part.outer_profile(self.diameters, grooves)
+
+    def tools_by_position(self) -> dict[int, dict]:
+        return {int(op.tool.get("position", 0)): op.tool for op in self.operations}
 
 
 def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: str,
@@ -96,10 +113,17 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
     mat = library.material(material_id)
     mach = library.machine(machine_id)
     turret = mach["turret"]
-    tools = {role: (tid, library.tool(tid)) for role, tid in turret.items()}
-    parting_w = float(tools["parting"][1].get("width", 3.0)) if part.parting_off else 0.0
 
-    errors = part.validate(stock, float(mach.get("min_grip", 0)), parting_w, library.iso286)
+    def tool_for(role: str, feature: str) -> tuple[str, dict]:
+        tid = turret.get(role)
+        if not tid:
+            raise PlanError([f"La machine « {mach.get('name', machine_id)} » n'a pas d'outil « {role} » "
+                             f"dans sa tourelle : nécessaire pour {feature}."])
+        return tid, dict(library.tool(tid))
+
+    parting_w = float(tool_for("parting", "le tronçonnage")[1].get("width", 3.0)) if part.parting_off else 0.0
+    groove_w = float(tool_for("groove", "les gorges")[1].get("width", 2.0)) if part.grooves else None
+    errors = part.validate(stock, float(mach.get("min_grip", 0)), parting_w, library.iso286, groove_w)
     if errors:
         raise PlanError(errors)
     if quantity < 1:
@@ -119,6 +143,8 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
     x_out = D0 + 2 * cl
     turning = mat["turning"]
     rough, fin, prt = turning["rough"], turning["finish"], turning["parting"]
+    drill_cut = turning.get("drill", {"vc": 0.4 * rough["vc"], "f": 0.1})
+    thread_cut = turning.get("thread", {"vc": 0.5 * fin["vc"]})
 
     def spindle(vc: float, d: float, label: str) -> tuple[int, float]:
         n = formulas.evaluate("usinage.vitesse_rotation", Vc=vc, D=d)
@@ -129,14 +155,21 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
         n = int(n)
         return n, formulas.evaluate("usinage.vitesse_coupe", D=d, N=n)
 
-    def go_home(moves: list[Move], z_now: float) -> None:
+    def go_home(moves: list, z_now: float) -> None:
         moves.append(Move(True, hx, z_now))
         moves.append(Move(True, hx, hz))
 
-    # --- 10 Dressage --------------------------------------------------------
-    tid, tool = tools["rough"]
+    phase = 0
+
+    def next_phase() -> int:
+        nonlocal phase
+        phase += 10
+        return phase
+
+    # --- Dressage -----------------------------------------------------------
+    tid, tool = tool_for("rough", "le dressage")
     rpm, vc = spindle(rough["vc"], D0, "Dressage")
-    op = Operation(10, "Dressage de la face", tid, tool, rpm, rough["f"], vc, D0)
+    op = Operation(next_phase(), "Dressage de la face", tid, tool, rpm, rough["f"], vc, D0)
     n_face = max(1, math.ceil(s / rough["ap"] - 1e-9)) if s > 0 else 1
     over_center = -2 * float(tool.get("nose_radius", 0.4))
     op.moves.append(Move(True, x_out, hz))
@@ -148,14 +181,37 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
     op.notes.append(f"{n_face} passe(s), surépaisseur {s:g} mm, dépassement d'axe X{over_center:g}.")
     plan.operations.append(op)
 
-    # --- 20 Ébauche ---------------------------------------------------------
+    # --- Perçage axial ------------------------------------------------------
+    for hole in part.holes:
+        tid, tool = tool_for("drill", "le perçage")
+        tool.update(diameter=hole.diameter, tip_angle=hole.tip_angle,
+                    name=f"Foret Ø{hole.diameter:g} à {hole.tip_angle:g}°")
+        rpm, vc = spindle(drill_cut["vc"], hole.diameter, "Perçage")
+        op = Operation(next_phase(), f"Perçage axial Ø{hole.diameter:g}", tid, tool, rpm, drill_cut["f"], vc, hole.diameter)
+        z_final = -hole.total_depth
+        peck = max(1.5 * hole.diameter, 2.0)
+        op.moves += [Move(True, 0.0, hz), Move(True, 0.0, cl)]
+        depth, n_peck = 0.0, 0
+        while depth > z_final + 1e-9:
+            target = max(depth - peck, z_final)
+            if n_peck:
+                op.moves.append(Move(True, 0.0, depth + 0.5))
+            op.moves += [Move(False, 0.0, target), Move(True, 0.0, cl)]
+            depth, n_peck = target, n_peck + 1
+        go_home(op.moves, cl)
+        op.notes.append(f"Profondeur {hole.depth:g} mm + pointe {hole.tip_length:.2f} mm, {n_peck} débourrage(s) "
+                        f"de {peck:g} mm.")
+        plan.operations.append(op)
+
+    # --- Ébauche -------------------------------------------------------------
+    tid, tool = tool_for("rough", "l'ébauche")
     ax = 2 * float(fin["allowance_x"])  # surépaisseur au diamètre
     az = float(fin["allowance_z"])
-    offset = [(z, d + ax) for z, d in plan.profile()]
+    offset = [(z, d + ax) for z, d in plan.profile(grooves=False)]
     x_min = ds[0] + ax
     if x_min < D0 - 1e-6:
         rpm, vc = spindle(rough["vc"], D0, "Ébauche")
-        op = Operation(20, "Chariotage d'ébauche", tid, tool, rpm, rough["f"], vc, D0)
+        op = Operation(next_phase(), "Chariotage d'ébauche", tid, tool, rpm, rough["f"], vc, D0)
         levels = _rough_levels(D0, x_min, float(rough["ap"]), [d + ax for d in ds])
         op.moves += [Move(True, x_out, hz), Move(True, x_out, cl)]
         x_prev = D0
@@ -180,11 +236,11 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
     else:
         plan.warnings.append("Pas d'ébauche : le brut est déjà au diamètre de la pièce.")
 
-    # --- 30 Finition --------------------------------------------------------
-    tid, tool = tools["finish"]
+    # --- Finition -----------------------------------------------------------
+    tid, tool = tool_for("finish", "la finition")
     rpm, vc = spindle(fin["vc"], max(ds), "Finition")
-    op = Operation(30, "Finition du contour", tid, tool, rpm, fin["f"], vc, max(ds))
-    prof = plan.profile()
+    op = Operation(next_phase(), "Finition du contour", tid, tool, rpm, fin["f"], vc, max(ds))
+    prof = plan.profile(grooves=False)
     x_app = max(0.0, prof[0][1] - 2 * cl)
     op.moves += [Move(True, x_app, hz), Move(True, x_app, cl), Move(False, x_app, 0.0)]
     op.moves += [Move(False, d, z) for z, d in prof]
@@ -195,11 +251,57 @@ def plan_turning(part: TurnedPart, stock: Stock, material_id: str, machine_id: s
     op.notes.append(f"Rugosité théorique Rt ≈ {plan.finish_roughness_um:.1f} µm (Ra ≈ Rt/4).")
     plan.operations.append(op)
 
-    # --- 40 Tronçonnage -----------------------------------------------------
+    # --- Gorges -------------------------------------------------------------
+    if part.grooves:
+        tid, tool = tool_for("groove", "les gorges")
+        w = float(tool.get("width", 2.0))
+        d_ref = max(ds[part.section_index_at(g.z)] for g in part.grooves)
+        rpm, vc = spindle(prt["vc"], d_ref, "Gorges")
+        op = Operation(next_phase(), "Gorges", tid, tool, rpm, prt["f"], vc, d_ref)
+        op.moves.append(Move(True, x_out, hz))
+        for g in sorted(part.grooves, key=lambda g: g.z):
+            d_sec = ds[part.section_index_at(g.z)]
+            x_clear = d_sec + 2 * cl
+            n = max(1, math.ceil((g.width - w) / (0.8 * w) - 1e-9) + 1) if g.width > w + 1e-9 else 1
+            zr, zl = -g.z, -(g.z + g.width) + w
+            op.moves.append(Move(True, x_out, zr))  # déplacement en Z au-dessus du brut, jamais au ras d'un tronçon
+            for k in range(n):
+                zk = zr if n == 1 else zr + k * (zl - zr) / (n - 1)
+                op.moves += [Move(True, x_clear, zk), Move(False, g.diameter, zk), Move(True, x_clear, zk)]
+            op.moves.append(Move(True, x_out, op.moves[-1].z))
+            op.notes.append(f"Gorge à {g.z:g} mm : largeur {g.width:g}, Ø fond {g.diameter:g}, {n} plongée(s).")
+        go_home(op.moves, op.moves[-1].z)
+        plan.operations.append(op)
+
+    # --- Filetage -----------------------------------------------------------
+    for t in part.threads:
+        tid, tool = tool_for("thread", "le filetage")
+        idx = t.section - 1
+        d = part.sections[idx].diameter
+        a, _ = part.section_span(idx)
+        rpm, vc = spindle(thread_cut["vc"], d, "Filetage")
+        op = Operation(next_phase(), f"Filetage M{d:g}x{t.pitch:g}", tid, tool, rpm, t.pitch, vc, d)
+        h = formulas.evaluate("usinage.hauteur_filet_metrique", P=t.pitch)
+        n_pass = min(16, max(4, round(6 * t.pitch)))
+        cyc = ThreadCycle(x_root=d - 2 * h, z_end=-(a + t.length), pitch=t.pitch, height=h,
+                          first_depth=h / math.sqrt(n_pass), passes=n_pass)
+        z_start = -a + 2 * t.pitch
+        x_start = d + 2 * cl
+        op.moves += [Move(True, x_start, hz), Move(True, x_start, z_start), cyc, Move(True, hx, z_start), Move(True, hx, hz)]
+        stroke = t.length + 2 * t.pitch
+        total_passes = n_pass + cyc.finishing_passes
+        op.cut_time_min = total_passes * stroke / (t.pitch * rpm)
+        op.notes.append(f"Ø fond {cyc.x_root:.3f}, hauteur de filet {h:.3f} mm, ~{n_pass} passes + "
+                        f"{cyc.finishing_passes} de finition (cycle G76).")
+        plan.warnings.append(f"Filetage M{d:g}x{t.pitch:g} : cycle G76 non simulé géométriquement ; vérifier le "
+                             "format G76 de la commande et contrôler le filet à la bague.")
+        plan.operations.append(op)
+
+    # --- Tronçonnage --------------------------------------------------------
     if part.parting_off:
-        tid, tool = tools["parting"]
+        tid, tool = tool_for("parting", "le tronçonnage")
         rpm, vc = spindle(prt["vc"], D0, "Tronçonnage")
-        op = Operation(40, "Tronçonnage", tid, tool, rpm, prt["f"], vc, D0)
+        op = Operation(next_phase(), "Tronçonnage", tid, tool, rpm, prt["f"], vc, D0)
         op.moves += [Move(True, x_out, hz), Move(True, x_out, -L), Move(False, 0.0, -L), Move(True, x_out, -L)]
         go_home(op.moves, -L)
         op.notes.append(f"Lame de {parting_w:g} mm, arête droite en Z{-L:g}.")
@@ -247,8 +349,12 @@ def _compute_times(plan: Plan) -> None:
             prev_tool = op.tool_id
         x, z = plan.home
         vf = op.feed * op.rpm
-        op.cut_length = op.cut_time_min = op.rapid_time_min = 0.0
+        fixed_cut = op.cut_time_min  # temps de cycle (filetage) déjà calculé
+        op.cut_length = op.rapid_time_min = 0.0
+        op.cut_time_min = fixed_cut
         for mv in op.moves:
+            if not isinstance(mv, Move):
+                continue
             dist = math.hypot((mv.x - x) / 2, mv.z - z)
             if mv.rapid:
                 op.rapid_time_min += dist / rapid

@@ -53,7 +53,7 @@ def test_spindle_speed_and_cutting_time_match_hand_calculation(session):
 
 
 @pytest.mark.parametrize("sections, msg", [
-    ([Section(30, 20), Section(20, 20)], "croissants"),
+    ([Section(30, 20), Section(20, 20)], "croître"),
     ([Section(20, 5, 6.0)], "chanfrein"),
     ([Section(50, 20)], "plus petit que la pièce"),
     ([Section(20, 200)], "trop court"),

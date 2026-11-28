@@ -16,7 +16,14 @@ Write-Host "1/4 Tests automatiques" -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { throw "Les tests échouent : pas de construction." }
 
 Write-Host "2/4 PyInstaller" -ForegroundColor Cyan
-& $py -m PyInstaller packaging\konvergo.spec --noconfirm --clean --distpath dist --workpath build
+# L'antivirus (analyse en temps réel) verrouille parfois les fichiers fraîchement écrits : on nettoie avec plusieurs essais.
+foreach ($dir in @("dist\Konvergo", "build")) {
+    for ($i = 0; $i -lt 10 -and (Test-Path $dir); $i++) {
+        try { Remove-Item -Recurse -Force $dir -ErrorAction Stop } catch { Start-Sleep -Seconds 3 }
+    }
+    if (Test-Path $dir) { throw "Impossible de supprimer $dir (fichier ouvert ou verrouillé par l'antivirus)." }
+}
+& $py -m PyInstaller packaging\konvergo.spec --noconfirm --distpath dist --workpath build
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué." }
 
 Write-Host "3/4 Test de fumée de l'exécutable" -ForegroundColor Cyan
@@ -26,6 +33,11 @@ $env:KONVERGO_HOME = Join-Path $tmp "home"
 & $cli new (Join-Path $tmp "projet")
 & $cli build (Join-Path $tmp "projet")
 if ($LASTEXITCODE -ne 0) { throw "L'exécutable ne calcule pas correctement le projet d'exemple." }
+foreach ($ex in @("axe-filete", "platine")) {
+    & $cli new (Join-Path $tmp $ex) --example $ex
+    & $cli build (Join-Path $tmp $ex)
+    if ($LASTEXITCODE -ne 0) { throw "L'exécutable échoue sur l'exemple $ex." }
+}
 & $cli formulas check
 if ($LASTEXITCODE -ne 0) { throw "Les formules ne passent pas leurs tests dans l'exécutable." }
 Remove-Item Env:\KONVERGO_HOME

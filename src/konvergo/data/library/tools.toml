@@ -19,3 +19,23 @@ kind = "parting"
 position = 3
 width = 3.0
 nose_radius = 0.2
+
+[T04]
+name = "Outil à gorge, largeur 2 mm (point de référence : arête droite)"
+kind = "grooving"
+position = 4
+width = 2.0
+nose_radius = 0.2
+
+[T05]
+name = "Foret carbure (diamètre fixé par le projet)"
+kind = "drill"
+position = 5
+diameter = 10.0
+tip_angle = 118.0
+
+[T06]
+name = "Outil à fileter extérieur 60°, plaquette profil partiel"
+kind = "threading"
+position = 6
+angle = 60

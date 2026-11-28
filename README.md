@@ -11,13 +11,18 @@ Konvergo relie ce que les ingénieurs font aujourd'hui dans des logiciels sépar
 conception, bureau d'études, métrologie, simulation et bureau des méthodes. Chaque
 résultat découle du projet et peut être vérifié.
 
-> **État : version 0.1 (MVP).** Une chaîne complète fonctionne pour les **pièces de
-> tournage**. Elle part d'un arbre étagé défini par ses cotes et tolérances, et produit :
-> le modèle 3D (STEP), les calculs RDM, la gamme, les temps et coûts, puis le programme
-> ISO, **contrôlé par un simulateur indépendant**. Les autres modules arrivent par phases
-> ([feuille de route](docs/06-feuille-de-route.md)).
+> **État : version 0.1 (MVP).** Deux types de pièces :
+> - **Pièce de tournage** : tronçons, tolérances ISO, gorges, perçage axial, filetage. Konvergo produit le
+>   modèle 3D (STEP), la gamme, les temps et coûts, puis le programme ISO **contrôlé par un simulateur indépendant**.
+> - **Pièce prismatique (modeleur 3D par fonctions)** : paramètres, blocs, extrusions et révolutions d'esquisse,
+>   poches, perçages répétés, congés, chanfreins, import STEP. Konvergo produit la masse, le brut estimé et le STEP.
+>
+> Dans les deux cas, tes **preuves** (calculs RDM, exigences) sont reliées aux cotes. Les autres modules arrivent
+> par phases ([feuille de route](docs/06-feuille-de-route.md)). Guide : [docs/guide-conception.md](docs/guide-conception.md).
 
-![Konvergo 0.1](docs/images/konvergo-mvp.png)
+![Konvergo 0.1](docs/images/konvergo-modeleur.png)
+
+![Konvergo 0.1, tournage](docs/images/konvergo-tournage.png)
 
 ## Essayer (développement)
 
@@ -47,12 +52,12 @@ installateur (si Inno Setup est installé). Détails : [docs/build-windows.md](d
 
 | Module | Disponible | Prochaine étape |
 |---|---|---|
-| Conception | Arbre étagé paramétrique, solide OpenCASCADE, export STEP vérifié | Vue 3D, import STEP |
-| Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), calculs RDM reliés aux cotes | Mise en plan PDF/DXF, nomenclature |
-| Méthodes | Gamme, conditions de coupe, puissance, rugosité, temps, coûts, programme ISO vérifié | Gorges, arcs, G96/G41, reprise, contrat de phase |
+| Conception | **Modeleur 3D par fonctions** (paramètres, bloc, cylindre, extrusion, révolution, perçage, congé, chanfrein, import STEP) et **pièces de tournage** (tronçons, gorges, perçage, filetage), vue 3D, export STEP vérifié | Esquisseur graphique, sélection à la souris |
+| Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), **onglet Preuves** : tes vérifications reliées à tes cotes | Mise en plan PDF/DXF, nomenclature |
+| Méthodes | Tournage : dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage ; puissance, rugosité, temps, coûts ; programme ISO vérifié | Arcs, G96/G41, reprise, contrat de phase, fraisage |
 | Métrologie | — | Plan de contrôle, mesures, scan vs CAO |
 | Simulation | Formules RDM | Structure (Gmsh + CalculiX), mécanismes, fluides |
-| Socle | Projets JSON versionnables, 18 formules testées, bibliothèques, extensions, interface Qt, exe Windows | Installateur, paramètres |
+| Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
 
 ⚠️ **Sécurité** : un programme généré doit être simulé sur la commande et validé par une
 personne qualifiée avant tout usinage.
@@ -75,9 +80,10 @@ Référence : [formules](docs/formules.md) · [extensions (API)](docs/extensions
 ```
 src/konvergo/
   formulas/        moteur de formules sûr (+ cas de test embarqués)
-  turning/         pièce de révolution, gamme, post-processeur ISO, simulateur
-  cad/             OpenCASCADE : solide, STEP (écriture + relecture)
-  gui/             interface Qt (PySide6)
+  turning/         pièce de révolution (gorges, perçage, filetage), gamme, post-processeur ISO, simulateur
+  model/           modeleur 3D par fonctions (paramètres, fonctions, reconstruction)
+  cad/             OpenCASCADE : solide, STEP (écriture + relecture), maillage d'affichage
+  gui/             interface Windows (menus, arbre de construction, propriétés, vue 3D OpenGL)
   data/            formules, bibliothèques (matériaux, machines, outils, ISO 286), exemple, logo
   project.py       format de projet  ·  pipeline.py  chaîne complète  ·  plugins.py  extensions
 examples/plugins/  extension d'exemple (clavettes)

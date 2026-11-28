@@ -16,10 +16,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from konvergo.model.document import PartModel
 from konvergo.turning.part import Stock, TurnedPart
 
 PROJECT_FILE = "konvergo.json"
 FORMAT_VERSION = 1
+KINDS = {"turning": "Pièce de tournage", "part": "Pièce prismatique (modeleur 3D)"}
 
 
 class ProjectError(Exception):
@@ -63,6 +65,8 @@ class Project:
     calculations: list[Calculation] = field(default_factory=list)
     notes: str = ""
     path: Path | None = None
+    kind: str = "turning"  # "turning" (pièce de révolution) ou "part" (modeleur par fonctions)
+    model: PartModel | None = None
 
     @property
     def out_dir(self) -> Path:
@@ -77,26 +81,32 @@ class Project:
             raise ProjectError(
                 f"Ce projet a été créé avec une version plus récente de Konvergo (format {version})."
             )
+        kind = d.get("kind", "turning")
+        if kind not in KINDS:
+            raise ProjectError(f"Type de projet inconnu : {kind!r}")
         try:
             return cls(
                 name=d["name"],
                 material=d["material"],
-                machine=d["machine"],
-                stock=Stock.from_dict(d["stock"]),
-                part=TurnedPart.from_dict(d["part"]),
+                machine=d.get("machine", "tour-2axes-generique"),
+                stock=Stock.from_dict(d["stock"]) if "stock" in d else Stock(0.0, 0.0, 0.0),
+                part=TurnedPart.from_dict(d.get("part", {"sections": []})),
                 quantity=int(d.get("quantity", 1)),
                 postprocessor=d.get("postprocessor", "iso-fanuc"),
                 program_number=int(d.get("program_number", 1)),
                 calculations=[Calculation.from_dict(c) for c in d.get("calculations", [])],
                 notes=d.get("notes", ""),
                 path=path,
+                kind=kind,
+                model=PartModel.from_dict(d.get("model", {})) if kind == "part" else None,
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f"Projet invalide : {exc}") from exc
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "format_version": FORMAT_VERSION,
+            "kind": self.kind,
             "name": self.name,
             "notes": self.notes,
             "material": self.material,
@@ -108,6 +118,10 @@ class Project:
             "part": self.part.to_dict(),
             "calculations": [c.to_dict() for c in self.calculations],
         }
+        if self.kind == "part":
+            out["model"] = (self.model or PartModel()).to_dict()
+            del out["part"], out["stock"]
+        return out
 
     @classmethod
     def load(cls, path: Path | str) -> "Project":
@@ -134,10 +148,17 @@ class Project:
     # --- références paramétriques -------------------------------------------
     _REF = re.compile(r"^part\.sections\[(\d+)\]\.(diameter|length|chamfer)$|^stock\.(diameter|length)$|^quantity$")
 
-    def resolve(self, value: float | str) -> float:
+    def resolve(self, value: float | str, context: dict[str, float] | None = None) -> float:
+        """Nombre, référence à la pièce, ou grandeur calculée (params.X, volume, masse…)."""
         if isinstance(value, (int, float)):
             return float(value)
-        m = self._REF.match(str(value).strip())
+        key = str(value).strip()
+        if context and key in context:
+            return float(context[key])
+        if key.startswith("params.") or key in ("volume", "mass"):
+            known = ", ".join(sorted(context or {})) or "aucune"
+            raise ProjectError(f"Référence {key!r} inconnue (disponibles : {known}).")
+        m = self._REF.match(key)
         if not m:
             raise ProjectError(f"Référence non reconnue : {value!r}")
         if m.group(1) is not None:

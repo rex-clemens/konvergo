@@ -47,11 +47,11 @@ class BuildResult:
         return self.simulation.ok and all(c.ok for c in self.calculations)
 
 
-def run_calculations(project: Project, session: Session) -> list[CalcResult]:
+def run_calculations(project: Project, session: Session, context: dict[str, float] | None = None) -> list[CalcResult]:
     results = []
     for calc in project.calculations:
         try:
-            inputs = {k: project.resolve(v) for k, v in calc.inputs.items()}
+            inputs = {k: project.resolve(v, context) for k, v in calc.inputs.items()}
             formula = session.formulas.get(calc.formula)
             value = formula.evaluate(**inputs)
             ok = calc.limit is None or value <= calc.limit
@@ -70,8 +70,7 @@ def build(project: Project, session: Session, write: bool = True, with_cad: bool
         raise ProjectError(f"Post-processeur inconnu : {project.postprocessor!r} "
                            f"(disponibles : {', '.join(session.registry.postprocessors)})")
     program = post.render(plan, project.program_number, project.name)
-    sim = simulate(program, project.part, project.stock, plan.diameters,
-                   session.tools_by_position(project.machine), plan.home)
+    sim = simulate(program, project.part, project.stock, plan.diameters, plan.tools_by_position(), plan.home)
     result = BuildResult(plan, program, sim, run_calculations(project, session))
     result.overrides = [f"formule {f}" for f in session.formulas.overrides] + list(session.library.overrides)
     if result.overrides:
@@ -126,7 +125,8 @@ def report_dict(project: Project, r: BuildResult) -> dict:
         "costs": {k: (round(v, 3) if isinstance(v, float) else v) for k, v in p.costs.items()},
         "finish_roughness_rt_um": p.finish_roughness_um,
         "warnings": p.warnings,
-        "simulation": {"ok": r.simulation.ok, "errors": r.simulation.errors, "checks": r.simulation.checks},
+        "simulation": {"ok": r.simulation.ok, "errors": r.simulation.errors, "checks": r.simulation.checks,
+                       "notes": r.simulation.notes},
         "calculations": [c.__dict__ for c in r.calculations],
         "cad": r.cad_message,
         "overrides": r.overrides,
@@ -167,6 +167,7 @@ def render_gamme_markdown(project: Project, r: BuildResult) -> str:
         lines += ["", "## Points d'attention", ""] + [f"- {w}" for w in p.warnings]
     lines += ["", "## Contrôle du programme (simulation)", ""]
     lines += [f"- OK : {x}" for x in r.simulation.checks] + [f"- **ERREUR** : {x}" for x in r.simulation.errors]
+    lines += [f"- Note : {x}" for x in r.simulation.notes]
     if r.calculations:
         lines += ["", "## Calculs de bureau d'études", ""]
         for calc in r.calculations:
@@ -178,3 +179,64 @@ def render_gamme_markdown(project: Project, r: BuildResult) -> str:
     lines += ["", "_Estimation générée par Konvergo. Les conditions de coupe et le programme doivent être "
               "validés par une personne qualifiée et simulés avant toute mise en machine._", ""]
     return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- pièces prismatiques
+@dataclass
+class PartResult:
+    model: object  # konvergo.model.build.ModelResult
+    calculations: list[CalcResult] = field(default_factory=list)
+    mass_kg: float = 0.0
+    stock_dims: tuple[float, float, float] | None = None
+    stock_mass_kg: float = 0.0
+    material_cost: float = 0.0
+    files: dict[str, Path] = field(default_factory=dict)
+    overrides: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return self.model.ok and all(c.ok for c in self.calculations)
+
+
+def build_part(project: Project, session: Session, write: bool = True, stock_margin: float = 3.0) -> PartResult:
+    """Pièce du modeleur : reconstruction, masse, brut estimé, preuves, STEP."""
+    from konvergo.cad import write_step
+    from konvergo.model.build import build_model
+
+    mres = build_model(project.model, project.path)
+    mat = session.library.material(project.material)
+    res = PartResult(mres)
+    res.overrides = [f"formule {f}" for f in session.formulas.overrides] + list(session.library.overrides)
+    context: dict[str, float] = {f"params.{k}": v for k, v in mres.params.items()}
+    if mres.shape is not None:
+        res.mass_kg = mres.volume_mm3 * mat["density"] * 1e-9
+        x0, y0, z0, x1, y1, z1 = mres.bbox
+        dims = tuple(round(v + 2 * stock_margin, 1) for v in (x1 - x0, y1 - y0, z1 - z0))
+        res.stock_dims = dims
+        res.stock_mass_kg = dims[0] * dims[1] * dims[2] * mat["density"] * 1e-9
+        res.material_cost = res.stock_mass_kg * mat["price_per_kg"]
+        context.update({"volume": mres.volume_mm3, "mass": res.mass_kg})
+    res.calculations = run_calculations(project, session, context)
+    if write and project.path is not None and mres.shape is not None:
+        out = project.out_dir
+        out.mkdir(parents=True, exist_ok=True)
+        step = out / "piece.step"
+        write_step(mres.shape, step)
+        res.files["step"] = step
+        report = {
+            "konvergo_version": __version__,
+            "generated": _dt.datetime.now().isoformat(timespec="seconds"),
+            "project": project.name,
+            "kind": "part",
+            "params": mres.params,
+            "features": [s.__dict__ for s in mres.log],
+            "volume_mm3": mres.volume_mm3,
+            "mass_kg": res.mass_kg,
+            "stock_estimate_mm": res.stock_dims,
+            "material_cost": res.material_cost,
+            "calculations": [c.__dict__ for c in res.calculations],
+            "overrides": res.overrides,
+        }
+        (out / "rapport.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        res.files["rapport"] = out / "rapport.json"
+    return res

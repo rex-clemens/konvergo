@@ -6,7 +6,12 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
-from konvergo.gui.theme import GREY, LIGHT, NAVY, ORANGE
+# Couleurs de FAO classiques : pièce grise, avance travail bleue, rapides rouges en pointillés.
+NAVY = "#4A5566"     # pièce (coupe)
+LIGHT = "#E6E8EB"    # brut
+GREY = "#C42B1C"     # rapides
+ORANGE = "#0078D4"   # avance travail
+AXIS = "#8A8A8A"
 
 
 class ProfileView(QWidget):
@@ -32,7 +37,7 @@ class ProfileView(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), QColor("white"))
         if self.plan is None:
-            p.setPen(QColor(GREY))
+            p.setPen(QColor(AXIS))
             p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self.message)
             return
 
@@ -62,11 +67,16 @@ class ProfileView(QWidget):
         p.setBrush(QColor(NAVY))
         p.setPen(QPen(QColor(NAVY), 1))
         p.drawPolygon(QPolygonF(upper))
-        p.setBrush(QColor("#2A3B55"))
+        p.setBrush(QColor("#6B7686"))
         p.drawPolygon(QPolygonF(lower))
+        for hole in plan.part.holes:  # perçage axial, en coupe
+            r, zt = hole.diameter / 2, hole.total_depth
+            poly = [pt(0, r), pt(-hole.depth, r), pt(-zt, 0), pt(-hole.depth, -r), pt(0, -r)]
+            p.setBrush(QColor("white"))
+            p.drawPolygon(QPolygonF(poly))
 
         # axe
-        pen = QPen(QColor(GREY), 1, Qt.DashDotLine)
+        pen = QPen(QColor(AXIS), 1, Qt.DashDotLine)
         p.setPen(pen)
         p.drawLine(pt(z_min, 0), pt(z_max, 0))
 
@@ -78,6 +88,8 @@ class ProfileView(QWidget):
                 x, z = hx, hz
                 feed_path, rapid_path = QPainterPath(), QPainterPath()
                 for mv in op.moves:
+                    if not hasattr(mv, "rapid"):
+                        continue  # cycle (ex. G76) : pas de trajectoire explicite
                     target = rapid_path if mv.rapid else feed_path
                     target.moveTo(pt(z, x / 2))
                     target.lineTo(pt(mv.z, mv.x / 2))

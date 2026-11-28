@@ -1,0 +1,14 @@
+# Contrôle direct d'une grandeur du projet (masse, volume, paramètre) face à une limite.
+domain = "controle"
+
+[[formula]]
+id = "controle.grandeur"
+name = "Grandeur à contrôler"
+description = "Recopie une grandeur (ex. mass, volume, params.e) pour la comparer à une limite dans les Preuves."
+expression = "x"
+result = { symbol = "x", unit = "(unité de la grandeur)" }
+inputs = [{ symbol = "x", unit = "", description = "Grandeur : nombre ou référence (mass, volume, params.NOM…)" }]
+reference = "Identité : sert à vérifier une exigence (masse maxi, épaisseur mini…)."
+[[formula.test]]
+inputs = { x = 1.25 }
+expected = 1.25

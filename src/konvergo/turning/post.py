@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import unicodedata
 
-from konvergo.turning.planner import Plan
+from konvergo.turning.planner import Move, Plan, ThreadCycle
 
 
 def clean_comment(text: str) -> str:
     """Commentaire compatible avec les commandes anciennes : ASCII, majuscules, sans parenthèses."""
+    text = text.replace("Ø", "D").replace("×", "X")
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     return ascii_text.upper().replace("(", "").replace(")", "").strip()
 
@@ -51,6 +52,9 @@ class IsoFanucLathe:
             lines.append("M08")
             feed_done = False
             for mv in op.moves:
+                if isinstance(mv, ThreadCycle):
+                    lines += self.thread_cycle(mv)
+                    continue
                 words = ["G00" if mv.rapid else "G01", f"X{fmt(mv.x)}", f"Z{fmt(mv.z)}"]
                 if not mv.rapid and not feed_done:
                     words.append(f"F{op.feed:.3f}")
@@ -59,6 +63,15 @@ class IsoFanucLathe:
             lines += ["M09", "M05"]
         lines += ["M30", "%"]
         return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def thread_cycle(c: ThreadCycle) -> list[str]:
+        """G76 à deux blocs (Fanuc 0i / GSK 980) : P(m)(r)(a) Q(dmin) R(d) / X Z R P(k) Q(Δd) F(pas)."""
+        return [
+            f"G76 P{c.finishing_passes:02d}00{c.angle:02d} Q{round(c.min_depth * 1000)} R{c.finish_allowance:.3f}",
+            f"G76 X{fmt(c.x_root)} Z{fmt(c.z_end)} R0 P{round(c.height * 1000)} "
+            f"Q{round(c.first_depth * 1000)} F{c.pitch:.3f}",
+        ]
 
 
 BUILTIN_POSTPROCESSORS = [IsoFanucLathe()]

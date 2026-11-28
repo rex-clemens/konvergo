@@ -121,3 +121,29 @@ reference = "Q = Vc·ap·f."
 [[formula.test]]
 inputs = { Vc = 200, ap = 2, f = 0.3 }
 expected = 120
+
+[[formula]]
+id = "usinage.hauteur_filet_metrique"
+name = "Hauteur de filet extérieur ISO métrique"
+description = "Profondeur à usiner au rayon pour un filet extérieur ISO (profil de base H = 0,866·P)."
+expression = "0.6134 * P"
+result = { symbol = "h3", unit = "mm" }
+inputs = [{ symbol = "P", unit = "mm", description = "Pas du filetage" }]
+reference = "ISO 68-1 / ISO 965 : h3 = 17/24·H = 0,6134·P."
+[[formula.test]]
+inputs = { P = 2.5 }
+expected = 1.5335
+
+[[formula]]
+id = "usinage.diametre_fond_filet"
+name = "Diamètre de fond de filet extérieur (d3)"
+expression = "d - 1.2268 * P"
+result = { symbol = "d3", unit = "mm" }
+inputs = [
+  { symbol = "d", unit = "mm", description = "Diamètre nominal" },
+  { symbol = "P", unit = "mm", description = "Pas" },
+]
+reference = "ISO 724 / ISO 965 : d3 = d - 1,2268·P."
+[[formula.test]]
+inputs = { d = 20, P = 2.5 }
+expected = 16.933

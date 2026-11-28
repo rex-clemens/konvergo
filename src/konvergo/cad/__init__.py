@@ -98,6 +98,59 @@ def read_step(path: Path):
     return reader.OneShape()
 
 
+def tessellate(shape, deflection: float = 0.05, angle: float = 0.3):
+    """Maillage d'affichage d'un solide B-rep.
+
+    Renvoie (sommets N×3, triangles M×3, arêtes) où arêtes est une liste de
+    polylignes (K×3). Le maillage sert uniquement à l'affichage : la géométrie
+    exacte reste le B-rep (c'est lui qui part en STEP).
+    """
+    import numpy as np
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+
+    BRepMesh_IncrementalMesh(shape, deflection, False, angle, True)
+    verts: list = []
+    tris: list = []
+    exp = TopExp_Explorer(shape, TopAbs_FACE)
+    while exp.More():
+        face = TopoDS.Face(exp.Current())
+        loc = TopLoc_Location()
+        tri = BRep_Tool.Triangulation_s(face, loc)
+        if tri is not None:
+            trsf = loc.Transformation()
+            base = len(verts)
+            for i in range(1, tri.NbNodes() + 1):
+                p = tri.Node(i).Transformed(trsf)
+                verts.append((p.X(), p.Y(), p.Z()))
+            reverse = face.Orientation() == TopAbs_REVERSED
+            for i in range(1, tri.NbTriangles() + 1):
+                a, b, c = tri.Triangle(i).Get()
+                if reverse:
+                    b, c = c, b
+                tris.append((base + a - 1, base + b - 1, base + c - 1))
+        exp.Next()
+
+    edges = []
+    exp = TopExp_Explorer(shape, TopAbs_EDGE)
+    while exp.More():
+        edge = TopoDS.Edge(exp.Current())
+        if not BRep_Tool.Degenerated_s(edge):
+            curve = BRepAdaptor_Curve(edge)
+            disc = GCPnts_QuasiUniformDeflection(curve, deflection)
+            if disc.IsDone() and disc.NbPoints() >= 2:
+                pts = [disc.Value(i) for i in range(1, disc.NbPoints() + 1)]
+                edges.append(np.array([(p.X(), p.Y(), p.Z()) for p in pts]))
+        exp.Next()
+    return np.array(verts, dtype=float), np.array(tris, dtype=int), edges
+
+
 def export_step(part: TurnedPart, path: Path, diameters: list[float] | None = None) -> float:
     """Exporte la pièce en STEP, relit le fichier et renvoie le volume relu (mm³).
 

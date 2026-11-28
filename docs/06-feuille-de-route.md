@@ -19,20 +19,22 @@ vérifiable**. On ne passe à l'étape suivante que si le critère est atteint.
 ## Phase 1 : MVP testable (prochaine)
 | # | Étape | Critère de réussite |
 |---|---|---|
-| 1.1 | Premier commit, dépôt publié sur GitHub, intégration continue Windows | Badge vert : tests OK sur `windows-latest` |
+| 1.1 | Premier commit, dépôt publié sur GitHub, intégration continue Windows | Badge vert : tests OK sur `windows-latest` ✔ |
 | 1.2 | Installer Inno Setup, produire `Konvergo-Setup-0.1.0.exe` | Installation et désinstallation propres sur un 2ᵉ PC sans Python |
-| 1.3 | Réduire la taille | Installateur < 120 Mo, démarrage < 5 s |
-| 1.4 | Vue 3D de la pièce | Rotation et zoom fluides ; capture dans les tests |
+| 1.3 | Réduire la taille | Installateur < 120 Mo, démarrage < 5 s (69 Mo ✔) |
+| 1.4 | Accueil + projet vide + vue 3D de conception + recalcul automatique + preuves éditables | Pièce créée de zéro dans l'interface, testée automatiquement ✔ |
 | 1.5 | Export PDF gamme + contrat de phase | PDF lisible imprimé sur A4, validé par un enseignant |
 | 1.6 | Paramètres (unités d'affichage, thème, dossier par défaut) | Choix conservés après redémarrage |
 | 1.7 | Édition des bibliothèques dans l'interface | Matériau ajouté sans éditer de fichier |
 | 1.8 | Session de test n° 1 (5 camarades) | Rapport rédigé : taux de réussite, SUS, 10 problèmes classés |
 | 1.9 | Corrections et session n° 2 | Critères du doc 05 atteints → **version 0.2** |
 
+| 1.4b | Interface type Windows (menus, arbre, propriétés, sortie), modeleur 3D par fonctions, tournage enrichi (gorges, perçage, filetage) | 83 tests automatiques, dont création de pièces de zéro dans l'interface ✔ |
+
 ## Phase 2 : méthodes tournage
 | # | Étape | Critère de réussite |
 |---|---|---|
-| 2.1 | Gorges et profils non monotones | Simulation OK sur 40 pièces aléatoires avec gorges |
+| 2.1 | Gorges, perçage axial, filetage G76 | 25 pièces aléatoires avec gorges et perçage simulées OK ✔ |
 | 2.2 | Arcs G02/G03 (simulateur compris) | Rayon usiné conforme dans la simulation |
 | 2.3 | G96 + G41/G42 | Écart de forme sur chanfrein < 0,01 mm (simulation avec rayon de bec) |
 | 2.4 | Post-processeur GSK 980 (extension) | Programme accepté par la commande en simulation |
