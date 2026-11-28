@@ -36,6 +36,7 @@ class FeatureEditor(QWidget):
     """Éditeur d'une fonction du modeleur (champs générés depuis FeatureType)."""
 
     changed = Signal()
+    pick_requested = Signal(bool)  # sélection d'arêtes à la souris activée / désactivée
 
     def __init__(self, feature: Feature, ftype: FeatureType, status: str = "", parent=None):
         super().__init__(parent)
@@ -63,6 +64,29 @@ class FeatureEditor(QWidget):
         lay.addLayout(form)
         lay.addWidget(_help("Les valeurs numériques acceptent des expressions des paramètres, ex. « L/2 - a »."))
         lay.addStretch(1)
+
+    def _pick_toggled(self, on: bool) -> None:
+        if on and self.feature.params.get("edges") != "sélection manuelle":
+            self.feature.params["edges"] = "sélection manuelle"
+        self.pick_button.setText("Terminer la sélection" if on else "Choisir les arêtes dans la vue 3D")
+        self.pick_requested.emit(on)
+
+    def toggle_point(self, pt: tuple) -> list:
+        """Ajoute ou retire une arête (par son milieu) ; renvoie la sélection."""
+        from konvergo.model.features import parse_points
+
+        pts = parse_points(self.feature.params.get("picked", ""))
+        near = [q for q in pts if sum((a - b) ** 2 for a, b in zip(q, pt)) < 1e-4]
+        pts = [q for q in pts if q not in near] if near else pts + [tuple(pt)]
+        text = "; ".join(",".join(f"{c:g}" for c in q) for q in pts)
+        self.picked_edit.blockSignals(True)
+        self.picked_edit.setText(text)
+        self.picked_edit.blockSignals(False)
+        self.feature.params["picked"] = text
+        self.feature.params["edges"] = "sélection manuelle"
+        self._timer.stop()
+        self.changed.emit()
+        return pts
 
     def _set_name(self, text: str) -> None:
         self.feature.name = text.strip() or self.ftype.label
@@ -109,6 +133,21 @@ class FeatureEditor(QWidget):
             v.addWidget(w)
             if f.help:
                 v.addWidget(_help(f.help))
+            return box
+        if f.kind == "edges":
+            box = QWidget()
+            v = QVBoxLayout(box)
+            v.setContentsMargins(0, 0, 0, 0)
+            self.picked_edit = QLineEdit(str(val))
+            self.picked_edit.setPlaceholderText("x,y,z ; x,y,z …")
+            self.picked_edit.textChanged.connect(lambda t, k=f.name: self._set(k, t))
+            self.pick_button = QPushButton("Choisir les arêtes dans la vue 3D")
+            self.pick_button.setCheckable(True)
+            self.pick_button.toggled.connect(self._pick_toggled)
+            v.addWidget(self.picked_edit)
+            v.addWidget(self.pick_button)
+            v.addWidget(_help("Clic sur une arête : ajoutée (orange) ; nouveau clic : retirée. "
+                              "Rotation : clic-glisser. Recliquer le bouton pour terminer."))
             return box
         if f.kind == "file":
             box = QWidget()
@@ -331,3 +370,241 @@ class InfoPanel(QWidget):
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(body)
         lay.addStretch(1)
+
+
+class StudyEditor(QWidget):
+    """Étude de simulation : type, maillage, conditions aux limites."""
+
+    changed = Signal()
+    run_requested = Signal()
+
+    def __init__(self, study: dict, result_text: str = "", parent=None):
+        from konvergo.sim.study import LOAD_HELP, LOAD_KINDS, STUDY_TYPES, TARGETS
+
+        super().__init__(parent)
+        self.study = study
+        self._loading = True
+        self.LOAD_KINDS, self.TARGETS = LOAD_KINDS, TARGETS
+        lay = QVBoxLayout(self)
+        lay.addWidget(_title("Étude de simulation"))
+        form = QFormLayout()
+        name = QLineEdit(study.get("name", "Étude"))
+        name.textChanged.connect(lambda t: self._set("name", t))
+        form.addRow("Nom", name)
+        kind = QLabel(STUDY_TYPES.get(study.get("type", "statique"), ""))
+        kind.setWordWrap(True)
+        form.addRow("Type", kind)
+        mesh = study.setdefault("mesh", {})
+        size = QDoubleSpinBox()
+        size.setRange(0, 1000)
+        size.setDecimals(2)
+        size.setSuffix(" mm")
+        size.setSpecialValueText("automatique")
+        size.setValue(float(mesh.get("size", 0) or 0))
+        size.valueChanged.connect(lambda v: self._mesh("size", float(v)))
+        form.addRow("Taille de maille", size)
+        auto = QCheckBox("Améliorer le maillage jusqu'à convergence")
+        auto.setChecked(bool(mesh.get("auto_refine", True)))
+        auto.toggled.connect(lambda b: self._mesh("auto_refine", bool(b)))
+        form.addRow("", auto)
+        tol = QDoubleSpinBox()
+        tol.setRange(0.5, 20)
+        tol.setSuffix(" %")
+        tol.setValue(float(mesh.get("tolerance", 3)))
+        tol.valueChanged.connect(lambda v: self._mesh("tolerance", float(v)))
+        form.addRow("Tolérance de convergence", tol)
+        it = QSpinBox()
+        it.setRange(1, 6)
+        it.setValue(int(mesh.get("max_iter", 4)))
+        it.valueChanged.connect(lambda v: self._mesh("max_iter", int(v)))
+        form.addRow("Itérations maxi", it)
+        lay.addLayout(form)
+        lay.addWidget(QLabel("<b>Conditions aux limites et chargements</b>"))
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Type", "Cible", "Valeurs"])
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setMinimumHeight(140)
+        for ld in study.setdefault("loads", []):
+            self._row(ld)
+        self.table.itemChanged.connect(lambda _: self._sync())
+        lay.addWidget(self.table)
+        row = QHBoxLayout()
+        add = QPushButton("Ajouter")
+        add.clicked.connect(self._add)
+        rem = QPushButton("Supprimer")
+        rem.clicked.connect(self._remove)
+        row.addWidget(add)
+        row.addWidget(rem)
+        row.addStretch(1)
+        lay.addLayout(row)
+        kinds = LOAD_KINDS[study.get("type", "statique")]
+        lay.addWidget(_help("<br>".join(f"<b>{k}</b> : {LOAD_HELP[k]}" for k in kinds)
+                            + "<br><b>Cibles</b> : " + ", ".join(TARGETS) + ", surfaces:1,2"))
+        run = QPushButton("Lancer le calcul (F9)")
+        run.clicked.connect(self.run_requested)
+        lay.addWidget(run)
+        if result_text:
+            res = QLabel(result_text)
+            res.setWordWrap(True)
+            res.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(res)
+        lay.addStretch(1)
+        self._loading = False
+
+    def _set(self, key, value) -> None:
+        self.study[key] = value
+        self.changed.emit()
+
+    def _mesh(self, key, value) -> None:
+        self.study.setdefault("mesh", {})[key] = value
+        self.changed.emit()
+
+    def _row(self, ld: dict) -> None:
+        from konvergo.gui.proofs import format_inputs
+
+        r = self.table.rowCount()
+        self.table.insertRow(r)
+        kind = QComboBox()
+        kind.addItems(list(self.LOAD_KINDS[self.study.get("type", "statique")]))
+        kind.setCurrentText(ld.get("kind", ""))
+        kind.currentTextChanged.connect(lambda _t: self._sync())
+        self.table.setCellWidget(r, 0, kind)
+        target = QComboBox()
+        target.setEditable(True)
+        target.addItems(list(self.TARGETS))
+        target.setCurrentText(ld.get("target", "xmin"))
+        target.currentTextChanged.connect(lambda _t: self._sync())
+        self.table.setCellWidget(r, 1, target)
+        self.table.setItem(r, 2, QTableWidgetItem(format_inputs(ld.get("values", {}))))
+
+    def _sync(self) -> None:
+        from konvergo.gui.proofs import parse_inputs
+
+        if self._loading:
+            return
+        loads = []
+        for r in range(self.table.rowCount()):
+            try:
+                values = parse_inputs(self.table.item(r, 2).text() if self.table.item(r, 2) else "")
+            except ValueError:
+                continue
+            loads.append({"kind": self.table.cellWidget(r, 0).currentText(),
+                          "target": self.table.cellWidget(r, 1).currentText().strip(),
+                          "values": {k: v for k, v in values.items() if isinstance(v, float)}})
+        self.study["loads"] = loads
+        self.changed.emit()
+
+    def _add(self) -> None:
+        kinds = list(self.LOAD_KINDS[self.study.get("type", "statique")])
+        defaults = {"encastrement": {}, "force": {"fz": -1000.0}, "pression": {"p": 1.0}, "temperature": {"T": 80.0},
+                    "convection": {"h": 15.0, "T_inf": 20.0}, "flux": {"q": 1000.0}}
+        kind = kinds[min(len(self.study.get("loads", [])), len(kinds) - 1)]
+        ld = {"kind": kind, "target": "xmax", "values": defaults[kind]}
+        self.study.setdefault("loads", []).append(ld)
+        self._loading = True
+        self._row(ld)
+        self._loading = False
+        self.changed.emit()
+
+    def _remove(self) -> None:
+        rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
+        for r in rows:
+            self.table.removeRow(r)
+        if rows:
+            self._sync()
+
+
+class MechanismEditor(QWidget):
+    changed = Signal()
+    play = Signal()
+    record = Signal()
+    export_csv = Signal()
+
+    def __init__(self, mech: dict, info: str = "", parent=None):
+        from konvergo.motion import MECHANISMS
+
+        super().__init__(parent)
+        self.mech = mech
+        spec = MECHANISMS[mech.get("type", "bielle-manivelle")]
+        lay = QVBoxLayout(self)
+        lay.addWidget(_title(spec["label"]))
+        lay.addWidget(_help(spec["help"]))
+        form = QFormLayout()
+        name = QLineEdit(mech.get("name", spec["label"]))
+        name.textChanged.connect(self._set_name)
+        form.addRow("Nom", name)
+        params = mech.setdefault("params", dict(spec["params"]))
+        for key, default in spec["params"].items():
+            w = QDoubleSpinBox()
+            w.setRange(-10000 if key == "e" else 0.01, 100000)
+            w.setDecimals(2)
+            w.setSuffix(" tr/min" if key == "rpm" else " mm")
+            w.setKeyboardTracking(False)
+            w.setValue(float(params.get(key, default)))
+            w.valueChanged.connect(lambda v, k=key: self._set(k, float(v)))
+            form.addRow(key, w)
+        lay.addLayout(form)
+        row = QHBoxLayout()
+        for text, sig in (("Lecture / pause", self.play), ("Vidéo GIF…", self.record), ("Export CSV…", self.export_csv)):
+            b = QPushButton(text)
+            b.clicked.connect(sig)
+            row.addWidget(b)
+        lay.addLayout(row)
+        if info:
+            lab = QLabel(info)
+            lab.setWordWrap(True)
+            lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(lab)
+        lay.addStretch(1)
+
+    def _set_name(self, t: str) -> None:
+        self.mech["name"] = t
+        self.changed.emit()
+
+    def _set(self, key: str, value: float) -> None:
+        self.mech.setdefault("params", {})[key] = value
+        self.changed.emit()
+
+
+class StudioEditor(QWidget):
+    """Réglages du studio photo."""
+
+    changed = Signal()
+    shoot = Signal()
+
+    RESOLUTIONS = {"1280 × 720": (1280, 720), "1920 × 1080 (Full HD)": (1920, 1080),
+                   "2560 × 1440": (2560, 1440), "3840 × 2160 (4K)": (3840, 2160), "2000 × 2000 (carré)": (2000, 2000)}
+
+    def __init__(self, settings: dict, parent=None):
+        from konvergo.gui.viewer3d import MATERIAL_COLORS, STUDIO_BACKGROUNDS
+
+        super().__init__(parent)
+        self.settings = settings
+        lay = QVBoxLayout(self)
+        lay.addWidget(_title("Studio photo"))
+        lay.addWidget(_help("Oriente la vue à la souris (ou avec les vues standard), règle l'apparence, puis prends "
+                            "la photo. Elle reprend ce qu'affiche la vue : modèle, résultat de simulation ou mécanisme."))
+        form = QFormLayout()
+        for key, label, items in (("appearance", "Apparence", list(MATERIAL_COLORS)),
+                                  ("background", "Fond", list(STUDIO_BACKGROUNDS)),
+                                  ("resolution", "Résolution", list(self.RESOLUTIONS))):
+            box = QComboBox()
+            box.addItems(items)
+            box.setCurrentText(settings.get(key, items[0]))
+            box.currentTextChanged.connect(lambda t, k=key: self._set(k, t))
+            form.addRow(label, box)
+        edges = QCheckBox("Afficher les arêtes")
+        edges.setChecked(bool(settings.get("edges", True)))
+        edges.toggled.connect(lambda b: self._set("edges", bool(b)))
+        form.addRow("", edges)
+        lay.addLayout(form)
+        shoot = QPushButton("Prendre la photo…")
+        shoot.clicked.connect(self.shoot)
+        lay.addWidget(shoot)
+        lay.addStretch(1)
+
+    def _set(self, key, value) -> None:
+        self.settings[key] = value
+        self.changed.emit()

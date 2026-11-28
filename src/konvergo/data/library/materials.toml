@@ -10,6 +10,8 @@ density = 7850          # kg/m³
 price_per_kg = 2.5      # €/kg (ordre de grandeur, barre étirée)
 E = 210000              # MPa
 Re = 340                # MPa (état normalisé, ordre de grandeur)
+nu = 0.29               # coefficient de Poisson
+k_th = 46               # conductivité thermique, W/(m·K)
 kc = 2100               # N/mm², effort spécifique de coupe pour h ≈ 0,2 mm
 turning.rough = { vc = 200, f = 0.25, ap = 2.0 }
 turning.finish = { vc = 250, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
@@ -23,6 +25,8 @@ density = 7850
 price_per_kg = 1.8
 E = 210000
 Re = 235
+nu = 0.30               # coefficient de Poisson
+k_th = 50               # conductivité thermique, W/(m·K)
 kc = 1800
 turning.rough = { vc = 220, f = 0.28, ap = 2.5 }
 turning.finish = { vc = 270, f = 0.12, allowance_x = 0.25, allowance_z = 0.10 }
@@ -36,6 +40,8 @@ density = 2700
 price_per_kg = 6.0
 E = 69000
 Re = 240
+nu = 0.33               # coefficient de Poisson
+k_th = 167               # conductivité thermique, W/(m·K)
 kc = 800
 turning.rough = { vc = 500, f = 0.30, ap = 3.0 }
 turning.finish = { vc = 600, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
@@ -49,6 +55,8 @@ density = 8470
 price_per_kg = 8.0
 E = 96000
 Re = 250
+nu = 0.34               # coefficient de Poisson
+k_th = 120               # conductivité thermique, W/(m·K)
 kc = 780
 turning.rough = { vc = 300, f = 0.25, ap = 2.5 }
 turning.finish = { vc = 350, f = 0.10, allowance_x = 0.20, allowance_z = 0.10 }

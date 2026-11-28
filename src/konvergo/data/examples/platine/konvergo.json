@@ -17,16 +17,141 @@
       "h_bossage": "18"
     },
     "features": [
-      {"type": "box", "name": "Semelle", "params": {"length": "L", "width": "l", "height": "e"}},
-      {"type": "fillet", "name": "Congés d'angle", "params": {"radius": "8", "edges": "verticales (parallèles à Z)"}},
-      {"type": "extrude", "name": "Bossage percé", "params": {"plane": "XY", "offset": "e", "sketch": "circle cx=0 cy=0 d=D_bossage\n- circle cx=0 cy=0 d=D_bossage/2", "distance": "h_bossage"}},
-      {"type": "hole", "name": "Trous de fixation", "params": {"positions": "L/2-a,l/2-a,e; -(L/2-a),l/2-a,e; L/2-a,-(l/2-a),e; -(L/2-a),-(l/2-a),e", "diameter": "d_vis", "through": true}},
-      {"type": "extrude", "name": "Lumière", "params": {"plane": "XY", "offset": "0", "sketch": "rect cx=0 cy=-25 w=40 h=10", "distance": "e", "op": "enlèvement"}},
-      {"type": "chamfer", "name": "Chanfrein du dessus", "params": {"distance": "0.5", "edges": "face du dessus"}}
+      {
+        "type": "box",
+        "name": "Semelle",
+        "params": {
+          "length": "L",
+          "width": "l",
+          "height": "e"
+        }
+      },
+      {
+        "type": "fillet",
+        "name": "Congés d'angle",
+        "params": {
+          "radius": "8",
+          "edges": "verticales (parallèles à Z)"
+        }
+      },
+      {
+        "type": "extrude",
+        "name": "Bossage percé",
+        "params": {
+          "plane": "XY",
+          "offset": "e",
+          "sketch": "circle cx=0 cy=0 d=D_bossage\n- circle cx=0 cy=0 d=D_bossage/2",
+          "distance": "h_bossage"
+        }
+      },
+      {
+        "type": "hole",
+        "name": "Trous de fixation",
+        "params": {
+          "positions": "L/2-a,l/2-a,e; -(L/2-a),l/2-a,e; L/2-a,-(l/2-a),e; -(L/2-a),-(l/2-a),e",
+          "diameter": "d_vis",
+          "through": true
+        }
+      },
+      {
+        "type": "extrude",
+        "name": "Lumière",
+        "params": {
+          "plane": "XY",
+          "offset": "0",
+          "sketch": "rect cx=0 cy=-25 w=40 h=10",
+          "distance": "e",
+          "op": "enlèvement"
+        }
+      },
+      {
+        "type": "chamfer",
+        "name": "Chanfrein du dessus",
+        "params": {
+          "distance": "0.5",
+          "edges": "face du dessus"
+        }
+      }
     ]
   },
   "calculations": [
-    {"label": "Traction dans la semelle (F = 20 kN, section l × e)", "formula": "rdm.contrainte_traction", "inputs": {"F": 20000, "S": 960}, "limit": 120},
-    {"label": "Masse maxi de la platine (kg)", "formula": "controle.grandeur", "inputs": {"x": "mass"}, "limit": 1.5}
+    {
+      "label": "Traction dans la semelle (F = 20 kN, section l × e)",
+      "formula": "rdm.contrainte_traction",
+      "inputs": {
+        "F": 20000,
+        "S": 960
+      },
+      "limit": 120
+    },
+    {
+      "label": "Masse maxi de la platine (kg)",
+      "formula": "controle.grandeur",
+      "inputs": {
+        "x": "mass"
+      },
+      "limit": 1.5
+    }
+  ],
+  "studies": [
+    {
+      "name": "Bossage chargé à 5 kN",
+      "type": "statique",
+      "mesh": {
+        "size": 0,
+        "auto_refine": true,
+        "tolerance": 3,
+        "max_iter": 4
+      },
+      "loads": [
+        {
+          "kind": "encastrement",
+          "target": "zmin",
+          "values": {}
+        },
+        {
+          "kind": "force",
+          "target": "zmax",
+          "values": {
+            "fz": -5000
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bossage chaud, refroidi par l'air",
+      "type": "thermique",
+      "mesh": {
+        "size": 0,
+        "auto_refine": false,
+        "tolerance": 3,
+        "max_iter": 1
+      },
+      "loads": [
+        {
+          "kind": "temperature",
+          "target": "trous",
+          "values": {
+            "T": 80
+          }
+        },
+        {
+          "kind": "convection",
+          "target": "zmin",
+          "values": {
+            "h": 15,
+            "T_inf": 20
+          }
+        },
+        {
+          "kind": "convection",
+          "target": "zmax",
+          "values": {
+            "h": 15,
+            "T_inf": 20
+          }
+        }
+      ]
+    }
   ]
 }

@@ -17,6 +17,7 @@ résultat découle du projet et peut être vérifié.
 > - **Pièce prismatique (modeleur 3D par fonctions)** : paramètres, blocs, extrusions et révolutions d'esquisse,
 >   poches, perçages répétés, congés, chanfreins, import STEP. Konvergo produit la masse, le brut estimé et le STEP.
 >
+> Interface en **ateliers** : Conception, Méthodes, Maillage, Simulation, Mouvement, Studio ([guide](docs/guide-ateliers.md)).
 > Dans les deux cas, tes **preuves** (calculs RDM, exigences) sont reliées aux cotes. Les autres modules arrivent
 > par phases ([feuille de route](docs/06-feuille-de-route.md)). Guide : [docs/guide-conception.md](docs/guide-conception.md).
 
@@ -56,7 +57,8 @@ installateur (si Inno Setup est installé). Détails : [docs/build-windows.md](d
 | Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), **onglet Preuves** : tes vérifications reliées à tes cotes | Mise en plan PDF/DXF, nomenclature |
 | Méthodes | Tournage : dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage ; puissance, rugosité, temps, coûts ; programme ISO vérifié | Arcs, G96/G41, reprise, contrat de phase, fraisage |
 | Métrologie | — | Plan de contrôle, mesures, scan vs CAO |
-| Simulation | Formules RDM | Structure (Gmsh + CalculiX), mécanismes, fluides |
+| Simulation | **Éléments finis** statiques et thermiques (T10, solveur validé), maillage Gmsh avec **amélioration automatique**, cartes de résultats ; **mouvement** (bielle-manivelle, quadrilatère) avec animation, courbes, vidéo GIF | CFD (OpenFOAM), dynamique multicorps |
+| Studio | Photos haute définition (jusqu'à 4K, fond transparent ou dégradé) | Rendu réaliste |
 | Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
 
 ⚠️ **Sécurité** : un programme généré doit être simulé sur la commande et validé par une
@@ -82,6 +84,8 @@ src/konvergo/
   formulas/        moteur de formules sûr (+ cas de test embarqués)
   turning/         pièce de révolution (gorges, perçage, filetage), gamme, post-processeur ISO, simulateur
   model/           modeleur 3D par fonctions (paramètres, fonctions, reconstruction)
+  sim/             maillage (Gmsh), solveur éléments finis T10, études, processus de calcul
+  motion.py        cinématique des mécanismes  ·  versions.py  historique des versions
   cad/             OpenCASCADE : solide, STEP (écriture + relecture), maillage d'affichage
   gui/             interface Windows (menus, arbre de construction, propriétés, vue 3D OpenGL)
   data/            formules, bibliothèques (matériaux, machines, outils, ISO 286), exemple, logo

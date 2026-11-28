@@ -16,6 +16,9 @@ automatiquement.** Chaque cas est un test (`tests/`) ou un cas embarqué (formul
 | Programme ISO | Simulateur indépendant qui relit le texte G-code | 5 contrôles OK |
 | Robustesse | 40 arbres aléatoires × 4 matières (test de propriété) | 100 % des programmes valides |
 | Le contrôle détecte | 3 défauts injectés : pièce entamée, rapide dans la matière, programme tronqué | Chaque défaut détecté |
+| Éléments finis (statique) | Poutre console (Timoshenko), contrainte M·c/I, équilibre des réactions | < 2 % ; 0 |
+| Éléments finis (thermique) | Barreau 1D avec convection | Exact |
+| Mécanismes | Bielle-manivelle (position, vitesse, accélération au PMH), quadrilatère (longueurs) | < 1e-4 |
 
 ## 4.2 À ajouter, module par module
 

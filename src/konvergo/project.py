@@ -67,6 +67,8 @@ class Project:
     path: Path | None = None
     kind: str = "turning"  # "turning" (pièce de révolution) ou "part" (modeleur par fonctions)
     model: PartModel | None = None
+    studies: list[dict] = field(default_factory=list)  # études de simulation (voir konvergo.sim.study)
+    mechanisms: list[dict] = field(default_factory=list)  # mécanismes (voir konvergo.motion)
 
     @property
     def out_dir(self) -> Path:
@@ -99,6 +101,8 @@ class Project:
                 path=path,
                 kind=kind,
                 model=PartModel.from_dict(d.get("model", {})) if kind == "part" else None,
+                studies=list(d.get("studies", [])),
+                mechanisms=list(d.get("mechanisms", [])),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f"Projet invalide : {exc}") from exc
@@ -118,6 +122,10 @@ class Project:
             "part": self.part.to_dict(),
             "calculations": [c.to_dict() for c in self.calculations],
         }
+        if self.studies:
+            out["studies"] = self.studies
+        if self.mechanisms:
+            out["mechanisms"] = self.mechanisms
         if self.kind == "part":
             out["model"] = (self.model or PartModel()).to_dict()
             del out["part"], out["stock"]

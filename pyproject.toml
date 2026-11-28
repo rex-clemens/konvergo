@@ -15,9 +15,10 @@ dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 cad = ["cadquery-ocp-novtk>=7.8"]
-gui = ["PySide6>=6.8", "pyqtgraph>=0.13", "PyOpenGL>=3.1"]
+sim = ["gmsh>=4.13", "scipy>=1.11"]
+gui = ["PySide6>=6.8", "pyqtgraph>=0.13", "PyOpenGL>=3.1", "pillow>=10"]
 dev = ["pytest>=8", "pyinstaller>=6.10", "pillow>=10"]
-all = ["konvergo[cad,gui]"]
+all = ["konvergo[cad,gui,sim]"]
 
 [project.scripts]
 konvergo = "konvergo.cli:main"

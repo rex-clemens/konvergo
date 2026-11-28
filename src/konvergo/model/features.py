@@ -26,7 +26,7 @@ PLANES = ("XY", "XZ", "YZ")
 AXES = ("X", "Y", "Z")
 DIRECTIONS = ("-Z", "+Z", "-X", "+X", "-Y", "+Y")
 EDGE_SELECTORS = ("toutes", "verticales (parallèles à Z)", "parallèles à X", "parallèles à Y",
-                  "face du dessus", "face du dessous")
+                  "face du dessus", "face du dessous", "sélection manuelle")
 
 
 class FeatureError(Exception):
@@ -376,11 +376,39 @@ def _face_normal(face):
     return d.X(), d.Y(), d.Z()
 
 
-def select_edges(body, selector: str):
+def edge_midpoint(edge) -> tuple[float, float, float]:
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    c = BRepAdaptor_Curve(edge)
+    p = c.Value((c.FirstParameter() + c.LastParameter()) / 2)
+    return p.X(), p.Y(), p.Z()
+
+
+def parse_points(text: str, env: dict | None = None) -> list[tuple[float, float, float]]:
+    return [_point(t, env or {}) for t in str(text).replace("\n", ";").split(";") if t.strip()]
+
+
+def select_edges(body, selector: str, picked: str = ""):
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.GeomAbs import GeomAbs_Line
 
     edges = unique_edges(body)
+    if selector == "sélection manuelle":
+        pts = parse_points(picked)
+        if not pts:
+            raise FeatureError("Aucune arête choisie : clique « Choisir les arêtes dans la vue 3D ».")
+        x0, y0, z0, x1, y1, z1 = bounding_box(body)
+        tol = max(0.5, 0.01 * math.dist((x0, y0, z0), (x1, y1, z1)))
+        mids = [(e, edge_midpoint(e)) for e, _ in edges]
+        chosen = []
+        for pt in pts:
+            e, m = min(mids, key=lambda em: math.dist(em[1], pt))
+            if math.dist(m, pt) > tol:
+                raise FeatureError(f"Arête introuvable près de ({pt[0]:g}, {pt[1]:g}, {pt[2]:g}) : la géométrie a "
+                                   "changé, choisis à nouveau les arêtes.")
+            if not any(e.IsSame(c) for c in chosen):
+                chosen.append(e)
+        return chosen
     if selector == "toutes":
         return [e for e, _ in edges]
     axis = {"verticales (parallèles à Z)": 2, "parallèles à X": 0, "parallèles à Y": 1}.get(selector)
@@ -417,7 +445,7 @@ def build_fillet(ctx, body, p):
         raise FeatureError("Aucun corps à arrondir.")
     if p["radius"] <= 0:
         raise FeatureError("Rayon : positif.")
-    edges = select_edges(body, p["edges"])
+    edges = select_edges(body, p["edges"], p.get("picked", ""))
     if not edges:
         raise FeatureError("Aucune arête ne correspond à la sélection.")
     mk = BRepFilletAPI_MakeFillet(body)
@@ -439,7 +467,7 @@ def build_chamfer(ctx, body, p):
         raise FeatureError("Aucun corps à chanfreiner.")
     if p["distance"] <= 0:
         raise FeatureError("Distance : positive.")
-    edges = select_edges(body, p["edges"])
+    edges = select_edges(body, p["edges"], p.get("picked", ""))
     if not edges:
         raise FeatureError("Aucune arête ne correspond à la sélection.")
     mk = BRepFilletAPI_MakeChamfer(body)
@@ -506,9 +534,11 @@ FEATURE_TYPES: dict[str, FeatureType] = {t.key: t for t in [
     ], build_hole, "Trous cylindriques, traversants ou borgnes avec pointe de foret ; répétition circulaire."),
     FeatureType("fillet", "Congé", [
         Field("radius", "Rayon", "expr", "5"), Field("edges", "Arêtes", "choice", "verticales (parallèles à Z)", EDGE_SELECTORS),
+        Field("picked", "Arêtes choisies (milieux x,y,z)", "edges", "", help="Rempli par la sélection à la souris."),
     ], build_fillet),
     FeatureType("chamfer", "Chanfrein", [
         Field("distance", "Distance", "expr", "1"), Field("edges", "Arêtes", "choice", "face du dessus", EDGE_SELECTORS),
+        Field("picked", "Arêtes choisies (milieux x,y,z)", "edges", "", help="Rempli par la sélection à la souris."),
     ], build_chamfer),
     FeatureType("import_step", "Corps importé (STEP)", [
         Field("file", "Fichier STEP", "file", ""), _OP,

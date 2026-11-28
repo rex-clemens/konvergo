@@ -183,6 +183,42 @@ def cmd_info(args) -> int:
     return 0
 
 
+def cmd_sim(args) -> int:
+    from konvergo.pipeline import run_project_study
+    from konvergo.project import Project
+    from konvergo.sim.study import StudyError, save_result
+
+    project = Project.load(args.project)
+    if not project.studies:
+        print("Aucune étude dans ce projet (atelier Simulation de l'interface).")
+        return 2
+    session = _session()
+    code = 0
+    for i, st in enumerate(project.studies):
+        print(f"Étude : {st.get('name', i + 1)} ({st.get('type')})")
+        try:
+            res = run_project_study(project, session, i, lambda m: print(f"  {m}"))
+        except (StudyError, ValueError) as exc:
+            print(f"  ERREUR : {exc}")
+            code = 1
+            continue
+        for key, val in res.summary.items():
+            if key not in ("convergence", "maillage"):
+                print(f"  {key} = {val}")
+        for w in res.warnings:
+            print(f"  ! {w}")
+        if project.path is not None:
+            out = save_result(res, project.out_dir / "simulation" / f"etude-{i + 1}")
+            print(f"  → {out}")
+    return code
+
+
+def cmd_sim_worker(args) -> int:
+    from konvergo.sim.worker import run_job
+
+    return run_job(Path(args.job))
+
+
 def cmd_gui(args) -> int:
     from konvergo.gui.app import main as gui_main
 
@@ -216,6 +252,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("plugins", help="extensions chargées").set_defaults(func=cmd_plugins)
     sub.add_parser("info", help="versions et emplacements").set_defaults(func=cmd_info)
+
+    sm = sub.add_parser("sim", help="calcule les études de simulation d'un projet")
+    sm.add_argument("project")
+    sm.set_defaults(func=cmd_sim)
+    sw = sub.add_parser("sim-worker", help=argparse.SUPPRESS)
+    sw.add_argument("job")
+    sw.set_defaults(func=cmd_sim_worker)
 
     r = sub.add_parser("run", help="commande fournie par une extension")
     r.add_argument("name")

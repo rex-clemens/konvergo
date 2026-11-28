@@ -19,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QProcess, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QFont, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDockWidget, QFileDialog, QFormLayout, QHeaderView, QLabel,
@@ -33,8 +33,10 @@ from konvergo.gui.dialogs import MaterialDialog, NewProjectDialog
 from konvergo.gui.icons import FEATURE_ICONS, icon
 from konvergo.gui.profile_view import ProfileView
 from konvergo.gui.proofs import ProofsEditor
-from konvergo.gui.properties import FabricationEditor, FeatureEditor, InfoPanel, ParamsEditor, RecordEditor
-from konvergo.gui.viewer3d import Viewer3D
+from konvergo.gui.properties import (
+    FabricationEditor, FeatureEditor, InfoPanel, MechanismEditor, ParamsEditor, RecordEditor, StudioEditor, StudyEditor,
+)
+from konvergo.gui.viewer3d import MATERIAL_COLORS, Viewer3D, save_rgba
 from konvergo.library import Library
 from konvergo.model.document import Feature
 from konvergo.model.features import FEATURE_TYPES, bounding_box
@@ -48,6 +50,30 @@ from konvergo.turning.planner import PlanError
 EXAMPLES = {"arbre-etage": "Arbre étagé (tournage)", "axe-filete": "Axe fileté, percé, gorge (tournage)",
             "platine": "Platine de fixation (modeleur 3D)"}
 MAX_RECENT = 8
+WORKBENCHES = [("conception", "Conception", "design"), ("methodes", "Méthodes", "gamme"),
+               ("maillage", "Maillage", "mesh"), ("simulation", "Simulation", "sim"),
+               ("mouvement", "Mouvement", "motion"), ("studio", "Studio", "studio")]
+FIELDS = {"Von Mises": ("vm", "MPa"), "Déplacement": ("umag", "mm"), "Température": ("T", "°C")}
+LABELS = {
+    "deplacement_max_mm": "Déplacement maximal (mm)", "von_mises_max_MPa": "Von Mises maximal (MPa)",
+    "von_mises_p99_MPa": "Von Mises p99, hors pics (MPa)", "coefficient_securite": "Coefficient de sécurité (Re / σmax)",
+    "T_min_C": "Température mini (°C)", "T_max_C": "Température maxi (°C)", "chaleur_evacuee_W": "Chaleur évacuée (W)",
+    "converge": "Maillage convergé", "taille_mm": "Taille (mm)", "elements": "Éléments",
+    "course_mm": "Course (mm)", "vitesse_max_m_s": "Vitesse maxi (m/s)", "acceleration_max_m_s2": "Accélération maxi (m/s²)",
+    "obliquite_max_deg": "Obliquité maxi de la bielle (°)", "periode_s": "Période (s)",
+    "debattement_balancier_deg": "Débattement du balancier (°)", "transmission_min_deg": "Angle de transmission mini (°)",
+    "transmission_max_deg": "Angle de transmission maxi (°)", "grashof": "Type (Grashof)",
+}
+
+
+def label(key: str) -> str:
+    return LABELS.get(key, key)
+
+
+def fmt_value(v) -> str:
+    if isinstance(v, bool):
+        return "oui" if v else "non"
+    return f"{v:.4g}" if isinstance(v, float) else str(v)
 ISO_COARSE = [(3, 0.5), (4, 0.7), (5, 0.8), (6, 1.0), (8, 1.25), (10, 1.5), (12, 1.75), (16, 2.0), (20, 2.5),
               (24, 3.0), (30, 3.5), (36, 4.0), (42, 4.5), (48, 5.0)]
 
@@ -96,6 +122,21 @@ class MainWindow(QMainWindow):
         self._timer.setSingleShot(True)
         self._timer.setInterval(300)
         self._timer.timeout.connect(self.refresh)
+        self.workbench = "conception"
+        self.sim_results: dict[int, Path] = {}  # étude → dossier de résultats
+        self.mesh_preview: Path | None = None
+        self.studio = {"appearance": "Acier", "background": "dégradé clair", "resolution": "1920 × 1080 (Full HD)",
+                       "edges": True}
+        self._proc: QProcess | None = None
+        self._motion = None
+        self._frame = 0
+        self._anim = QTimer(self)
+        self._anim.setInterval(30)
+        self._anim.timeout.connect(self._anim_step)
+        self._pick_editor = None
+        import tempfile
+
+        self._tmp = Path(tempfile.mkdtemp(prefix="konvergo-"))
 
         self.setWindowIcon(QIcon(str(data_dir() / "branding" / "app-icon.png")))
         self.resize(1480, 900)
@@ -168,6 +209,29 @@ class MainWindow(QMainWindow):
         A("t:hole", "&Perçage axial", self.add_hole, None, "drill", "Ajouter un perçage axial")
         A("t:thread", "&Filetage", self.add_thread, None, "thread", "Ajouter un filetage ISO")
 
+        self.wb_group = QActionGroup(self)
+        self.wb_group.setExclusive(True)
+        for key, label, ico in WORKBENCHES:
+            act = A(f"wb:{key}", label, (lambda _=False, k=key: self.set_workbench(k)), None, ico,
+                    f"Atelier {label}", True)
+            self.wb_group.addAction(act)
+        self.actions_["wb:conception"].setChecked(True)
+        A("study:statique", "Étude &statique", lambda: self.new_study("statique"), None, "sim",
+          "Nouvelle étude statique (contraintes, déplacements)")
+        A("study:thermique", "Étude &thermique", lambda: self.new_study("thermique"), None, "sim",
+          "Nouvelle étude thermique (conduction, convection)")
+        A("run", "&Calculer", self.run_selected_study, "F9", "run", "Lancer le calcul de l'étude sélectionnée")
+        A("mesh_now", "&Mailler", self.mesh_now, None, "mesh", "Mailler la pièce (aperçu)")
+        A("mech:bielle-manivelle", "&Bielle-manivelle", lambda: self.new_mechanism("bielle-manivelle"), None, "motion",
+          "Nouveau mécanisme bielle-manivelle")
+        A("mech:quadrilatere", "&Quadrilatère articulé", lambda: self.new_mechanism("quadrilatere"), None, "motion",
+          "Nouveau quadrilatère articulé")
+        A("play", "&Lecture / pause", self.toggle_play, "Space", "play", "Animer le mécanisme")
+        A("gif", "Enregistrer une &vidéo (GIF)…", self.record_gif, None, "record", "Enregistrer l'animation")
+        A("photo", "Prendre une &photo…", self.take_photo, "Ctrl+Shift+P", "studio", "Photo haute définition de la vue")
+        A("version_save", "Enregistrer une &version…", self.save_version, "Ctrl+Alt+S", "version",
+          "Garder une version datée du projet, avec un message")
+        A("versions", "&Historique des versions…", self.show_versions, None, "version")
         A("material", "Nouveau &matériau…", self.new_material, None, "material", "Ajouter un matériau à ta bibliothèque")
         A("userdir", "&Dossier de personnalisation", self.open_user_dir, None, "std:SP_DirOpenIcon",
           "Formules, bibliothèques et extensions personnelles")
@@ -187,6 +251,8 @@ class MainWindow(QMainWindow):
             ex.addAction(label, lambda k=key: self.open_example(k))
         m.addSeparator()
         m.addActions([a["save"], a["saveas"], a["close"]])
+        m.addSeparator()
+        m.addActions([a["version_save"], a["versions"]])
         m.addSeparator()
         m.addActions([a["import"], a["export"], a["outdir"]])
         m.addSeparator()
@@ -212,8 +278,16 @@ class MainWindow(QMainWindow):
         sub.addActions(self.part_menu_actions)
         sub = m.addMenu(icon("turning"), "Tournage")
         sub.addActions(self.turning_menu_actions)
+        sub = m.addMenu(icon("sim"), "Simulation")
+        sub.addActions([a["study:statique"], a["study:thermique"], a["run"]])
+        sub = m.addMenu(icon("motion"), "Mouvement")
+        sub.addActions([a["mech:bielle-manivelle"], a["mech:quadrilatere"], a["play"], a["gif"]])
+        m = mb.addMenu("A&teliers")
+        m.addActions([a[f"wb:{k}"] for k, _, _ in WORKBENCHES])
 
         m = mb.addMenu("&Outils")
+        m.addActions([a["photo"], a["mesh_now"]])
+        m.addSeparator()
         m.addActions([a["material"], a["userdir"], a["plugins"]])
         m = mb.addMenu("&Aide")
         m.addActions([a["docs"], a["about"]])
@@ -226,6 +300,19 @@ class MainWindow(QMainWindow):
         tb.addActions([a["new"], a["open"], a["save"]])
         tb.addSeparator()
         tb.addActions([a["rebuild"], a["delete"], a["up"], a["down"]])
+
+        wb = self.addToolBar("Ateliers")
+        wb.setObjectName("tb_workbenches")
+        wb.setIconSize(QSize(20, 20))
+        wb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        wb.addActions([a[f"wb:{k}"] for k, _, _ in WORKBENCHES])
+        self.field_box = QComboBox()
+        self.field_box.addItems(list(FIELDS))
+        self.field_box.currentTextChanged.connect(lambda _t: self._update_view())
+        self.scale_box = QComboBox()
+        self.scale_box.addItems(["Déformée ×0", "Déformée ×1", "Déformée ×auto"])
+        self.scale_box.setCurrentIndex(2)
+        self.scale_box.currentTextChanged.connect(lambda _t: self._update_view())
 
         self.addToolBarBreak()
         self.insert_tb = self.addToolBar("Insertion")
@@ -244,10 +331,24 @@ class MainWindow(QMainWindow):
         self.insert_tb.clear()
         if self.project is None:
             return
-        if self.project.kind == "part":
-            self.insert_tb.addActions(self.part_menu_actions)
-        else:
-            self.insert_tb.addActions(self.turning_menu_actions)
+        a = self.actions_
+        wb = self.workbench
+        if wb == "conception":
+            self.insert_tb.addActions(self.part_menu_actions if self.project.kind == "part" else self.turning_menu_actions)
+        elif wb == "methodes":
+            self.insert_tb.addActions([a["rebuild"], a["save"]])
+        elif wb == "maillage":
+            self.insert_tb.addAction(a["mesh_now"])
+        elif wb == "simulation":
+            self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["run"]])
+            self.insert_tb.addSeparator()
+            self.insert_tb.addWidget(QLabel(" Champ : "))
+            self.insert_tb.addWidget(self.field_box)
+            self.insert_tb.addWidget(self.scale_box)
+        elif wb == "mouvement":
+            self.insert_tb.addActions([a["mech:bielle-manivelle"], a["mech:quadrilatere"], a["play"], a["gif"]])
+        elif wb == "studio":
+            self.insert_tb.addAction(a["photo"])
         self.insert_tb.adjustSize()
         self.insert_tb.updateGeometry()
 
@@ -322,6 +423,23 @@ class MainWindow(QMainWindow):
         self.out_tabs.addTab(self.gamme_table, "Gamme")
         self.out_tabs.addTab(self.program_text, "Programme ISO")
         self.out_tabs.addTab(self._formula_tab(), "Formules")
+        self.sim_text = QTextBrowser()
+        self.out_tabs.addTab(self.sim_text, "Résultats")
+        self.plot_tab = QWidget()
+        pl = QVBoxLayout(self.plot_tab)
+        self.plot_choice = QComboBox()
+        self.plot_choice.currentTextChanged.connect(lambda _t: self._draw_plot())
+        pl.addWidget(self.plot_choice)
+        try:
+            import pyqtgraph as pg
+
+            self.plot = pg.PlotWidget(background="w")
+            self.plot.showGrid(x=True, y=True, alpha=0.3)
+            self.plot.setLabel("bottom", "Angle de manivelle (°)")
+            pl.addWidget(self.plot, 1)
+        except Exception:
+            self.plot = None
+        self.out_tabs.addTab(self.plot_tab, "Courbes")
         self.output_dock = QDockWidget("Sortie", self)
         self.output_dock.setObjectName("dock_output")
         self.output_dock.setWidget(self.out_tabs)
@@ -379,6 +497,13 @@ class MainWindow(QMainWindow):
 
     # =========================================================== état du projet
     def _set_project(self, project: Project | None) -> None:
+        self._anim.stop()
+        self.sim_results, self.mesh_preview, self._motion = {}, None, None
+        if project is not None and project.path is not None:
+            for i in range(len(project.studies)):  # résultats déjà calculés lors d'une session précédente
+                folder = project.out_dir / "simulation" / f"etude-{i + 1}"
+                if (folder / "resultat.npz").exists():
+                    self.sim_results[i] = folder
         self.project = project
         self.result = None
         self.dirty = False
@@ -394,6 +519,11 @@ class MainWindow(QMainWindow):
             act.setEnabled(is_part)
         for act in self.turning_menu_actions:
             act.setEnabled(has and not is_part)
+        for key in ("study:statique", "study:thermique", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
+                    "play", "gif", "photo", "version_save", "versions"):
+            self.actions_[key].setEnabled(has)
+        for key, _, _ in WORKBENCHES:
+            self.actions_[f"wb:{key}"].setEnabled(has)
         self.views.setTabVisible(1, has and not is_part)
         for dock in (self.tree_dock, self.props_dock, self.output_dock):
             dock.setEnabled(has)
@@ -472,6 +602,13 @@ class MainWindow(QMainWindow):
             self._item(root, "Paramètres", "params", ("params",))
             for i, f in enumerate(p.model.features):
                 self._item(root, f.name, FEATURE_ICONS.get(f.type, "part"), ("feature", i))
+        st = self._item(root, "Études de simulation", "sim", ("folder", "studies"))
+        for i, study in enumerate(p.studies):
+            done = " ✓" if i in self.sim_results else ""
+            self._item(st, f"{study.get('name', f'Étude {i + 1}')}{done}", "sim", ("study", i))
+        me = self._item(root, "Mécanismes", "motion", ("folder", "mechanisms"))
+        for i, mech in enumerate(p.mechanisms):
+            self._item(me, mech.get("name", f"Mécanisme {i + 1}"), "motion", ("mech", i))
         self.tree.expandAll()
         self.tree.blockSignals(False)
         self._refresh_tree_status()
@@ -572,6 +709,30 @@ class MainWindow(QMainWindow):
             err = "; ".join(self.result.model.errors) if self.result is not None else ""
             editor = ParamsEditor(p.model, values, err)
             editor.changed.connect(self.mark_dirty)
+        elif kind == "study":
+            editor = StudyEditor(p.studies[key[1]], self._study_text(key[1]))
+            editor.changed.connect(self._study_edited)
+            editor.run_requested.connect(self.run_selected_study)
+            if self.workbench not in ("simulation", "maillage"):
+                self.set_workbench("simulation", from_selection=True)
+            self.out_tabs.setCurrentWidget(self.sim_text)
+            if key[1] in self.sim_results:
+                self.sim_text.setHtml(f"<h3>{html.escape(p.studies[key[1]].get('name', ''))}</h3>"
+                                      + self._study_text(key[1]) + self._convergence_html(self.sim_results[key[1]]))
+            else:
+                self.sim_text.setHtml("<i>Étude pas encore calculée : Calculer (F9).</i>")
+            self._update_view()
+        elif kind == "mech":
+            info = self._mech_info(key[1])
+            editor = MechanismEditor(p.mechanisms[key[1]], info)
+            editor.changed.connect(self._mech_edited)
+            editor.play.connect(self.toggle_play)
+            editor.record.connect(self.record_gif)
+            editor.export_csv.connect(self.export_csv)
+            if self.workbench != "mouvement":
+                self.set_workbench("mouvement", from_selection=True)
+            self.out_tabs.setCurrentWidget(self.plot_tab)
+            self._load_motion(key[1])
         elif kind == "feature":
             feat = p.model.features[key[1]]
             status = ""
@@ -581,6 +742,7 @@ class MainWindow(QMainWindow):
                     status = f"Erreur : {st.message}"
             editor = FeatureEditor(feat, FEATURE_TYPES[feat.type], status)
             editor.changed.connect(self._feature_edited)
+            editor.pick_requested.connect(lambda on, ed=editor, idx=key[1]: self._pick_edges(on, ed, idx))
         elif kind == "op":
             plan = getattr(self.result, "plan", None)
             op = next((o for o in plan.operations if o.phase == key[1]), None) if plan else None
@@ -589,7 +751,10 @@ class MainWindow(QMainWindow):
                 f"Vc = {op.vc:.0f} m/min<br>Temps : {op.time_min:.2f} min<br><br>" + "<br>".join(html.escape(n) for n in op.notes))
             editor = InfoPanel(f"Phase {key[1]}", text)
         elif kind == "folder":
-            helps = {"sections": ("Tronçons", "Insertion > Tournage > Tronçon (Ctrl+T)."),
+            helps = {"studies": ("Études de simulation", "Atelier Simulation : Étude statique ou Étude thermique, "
+                                                         "puis Calculer (F9)."),
+                     "mechanisms": ("Mécanismes", "Atelier Mouvement : Bielle-manivelle ou Quadrilatère articulé."),
+                     "sections": ("Tronçons", "Insertion > Tournage > Tronçon (Ctrl+T)."),
                      "grooves": ("Gorges", "Insertion > Tournage > Gorge."),
                      "holes": ("Perçage axial", "Insertion > Tournage > Perçage axial (un seul pour l'instant)."),
                      "threads": ("Filetages", "Insertion > Tournage > Filetage.")}
@@ -598,6 +763,8 @@ class MainWindow(QMainWindow):
         else:
             editor = InfoPanel(p.name, f"{KINDS[p.kind]}<br>{html.escape(str(p.path) if p.path else 'Non enregistré')}"
                                        f"<br><br>{html.escape(p.notes)}")
+        if self.workbench == "studio" and kind in ("project", "fab", ""):
+            editor = self._studio_editor()
         self.props_scroll.setWidget(editor)
 
     def _tree_menu(self, pos) -> None:
@@ -607,11 +774,17 @@ class MainWindow(QMainWindow):
         self.tree.setCurrentItem(item)
         key = item.data(0, Qt.UserRole) or ("",)
         menu = QMenu(self)
-        if key[0] == "folder":
+        if key[0] == "folder" and key[1] in ("sections", "grooves", "holes", "threads"):
             add = {"sections": self.actions_["t:section"], "grooves": self.actions_["t:groove"],
                    "holes": self.actions_["t:hole"], "threads": self.actions_["t:thread"]}[key[1]]
             menu.addAction(add)
-        if key[0] in ("section", "groove", "hole", "thread", "feature"):
+        if key[0] == "folder" and key[1] == "studies":
+            menu.addActions([self.actions_["study:statique"], self.actions_["study:thermique"]])
+        if key[0] == "folder" and key[1] == "mechanisms":
+            menu.addActions([self.actions_["mech:bielle-manivelle"], self.actions_["mech:quadrilatere"]])
+        if key[0] == "study":
+            menu.addAction(self.actions_["run"])
+        if key[0] in ("section", "groove", "hole", "thread", "feature", "study", "mech"):
             menu.addActions([self.actions_["up"], self.actions_["down"]] if key[0] in ("section", "feature") else [])
             if key[0] == "feature":
                 menu.addAction(self.actions_["suppress"])
@@ -745,6 +918,8 @@ class MainWindow(QMainWindow):
             return
         lst = lists[key[0]]
         lst.pop(key[1])
+        if key[0] == "study":
+            self.sim_results = {(i if i < key[1] else i - 1): f for i, f in self.sim_results.items() if i != key[1]}
         self._after_structure_change(None)
 
     def move_selected(self, delta: int) -> None:
@@ -768,9 +943,11 @@ class MainWindow(QMainWindow):
 
     def _lists(self) -> dict:
         p = self.project
+        common = {"study": p.studies, "mech": p.mechanisms}
         if p.kind == "part":
-            return {"feature": p.model.features}
-        return {"section": p.part.sections, "groove": p.part.grooves, "hole": p.part.holes, "thread": p.part.threads}
+            return {"feature": p.model.features, **common}
+        return {"section": p.part.sections, "groove": p.part.grooves, "hole": p.part.holes, "thread": p.part.threads,
+                **common}
 
     # =========================================================== calcul
     def refresh(self, reframe: bool = False) -> None:
@@ -782,7 +959,8 @@ class MainWindow(QMainWindow):
         if p.kind == "part":
             self.result = build_part(p, self.session, write=False)
             r = self.result
-            self.viewer.set_shape(r.model.shape, reframe=reframe)
+            if self.workbench in ("conception", "methodes", "studio") and self._pick_editor is None:
+                self.viewer.set_shape(r.model.shape, reframe=reframe)
             for err in r.model.errors:
                 msgs.append(("error", err, "Paramètres"))
             for st in r.model.log:
@@ -798,7 +976,8 @@ class MainWindow(QMainWindow):
                     if r.model.shape is not None else "Aucun solide")
             self.status_info.setText(info)
         else:
-            self.viewer.set_turning(p.part, p.stock, reframe=reframe)
+            if self.workbench in ("conception", "methodes", "studio"):
+                self.viewer.set_turning(p.part, p.stock, reframe=reframe)
             self.result = None
             if not p.part.sections:
                 msgs.append(("warning", "Pièce vide : Insertion > Tournage > Tronçon (Ctrl+T) pour commencer.", p.name))
@@ -908,6 +1087,498 @@ class MainWindow(QMainWindow):
         rows.append(("Fonctions", f"{ok} / {len(m.log)} reconstruites"))
         note = ("<p><i>Gamme et programme de fraisage : prévus dans une phase ultérieure (voir la feuille de route).</i></p>")
         return f"<h3>{html.escape(self.project.name)}</h3>{self._table(rows)}<h4>Preuves</h4>{self._proofs_html(r.calculations)}{note}"
+
+    # =========================================================== ateliers
+    def set_workbench(self, key: str, from_selection: bool = False) -> None:
+        if self.project is None:
+            return
+        if key == "methodes" and self.project.kind == "part":
+            self.statusBar().showMessage("Atelier Méthodes : gamme et programme disponibles pour les pièces de tournage "
+                                         "(fraisage prévu dans une phase ultérieure).", 6000)
+        if self._pick_editor is not None:
+            self._pick_editor.pick_button.setChecked(False)
+        self.workbench = key
+        self.actions_[f"wb:{key}"].setChecked(True)
+        if key != "mouvement":
+            self._anim.stop()
+        self._fill_insert_toolbar()
+        tabs = {"methodes": self.gamme_table, "simulation": self.sim_text, "maillage": self.sim_text,
+                "mouvement": self.plot_tab}
+        if key in tabs:
+            self.out_tabs.setCurrentWidget(tabs[key])
+        self.views.setCurrentIndex(1 if key == "methodes" and self.project.kind == "turning" else 0)
+        if not from_selection:
+            target = {"simulation": ("folder", "studies"), "mouvement": ("folder", "mechanisms")}.get(key)
+            if key == "simulation" and self.project.studies:
+                target = ("study", 0)
+            if key == "mouvement" and self.project.mechanisms:
+                target = ("mech", 0)
+            item = self._find_item(target) if target else None
+            if item is not None:
+                self.tree.setCurrentItem(item)
+            elif key == "studio":
+                self.props_scroll.setWidget(self._studio_editor())
+            elif key == "maillage":
+                self.props_scroll.setWidget(InfoPanel("Maillage", self._mesh_text()))
+        self._update_view(reframe=True)
+
+    def _update_view(self, reframe: bool = False) -> None:
+        """Contenu de la zone graphique selon l'atelier."""
+        p = self.project
+        if p is None:
+            return
+        wb = self.workbench
+        self.viewer.set_base_color(MATERIAL_COLORS.get(self.studio["appearance"], MATERIAL_COLORS["Acier"])
+                                   if wb == "studio" else MATERIAL_COLORS["Acier"])
+        self.viewer.show_edges = bool(self.studio["edges"]) if wb == "studio" else self.actions_["edges"].isChecked()
+        lathe = p.kind == "turning"
+        if wb == "maillage" and self.mesh_preview is not None:
+            import numpy as np
+
+            data = np.load(self.mesh_preview / "maillage.npz")
+            self.viewer.set_mesh_skin(data["nodes"], data["tris"], lathe=lathe)
+        elif wb == "simulation" and self._current_study() in self.sim_results:
+            from konvergo.sim.study import load_result
+
+            fields, meta = load_result(self.sim_results[self._current_study()])
+            name = self.field_box.currentText()
+            key, unit = FIELDS[name]
+            if key not in fields:
+                key, unit = ("T", "°C") if "T" in fields else ("vm", "MPa")
+                name = "Température" if key == "T" else "Von Mises"
+            disp = fields.get("u")
+            scale = 0.0
+            if disp is not None and self.scale_box.currentIndex() > 0:
+                import numpy as np
+
+                umax = float(np.abs(disp).max()) or 1.0
+                ext = float(np.ptp(fields["nodes"], axis=0).max())
+                scale = 1.0 if self.scale_box.currentIndex() == 1 else 0.08 * ext / umax
+            self.viewer.set_field(fields["nodes"], fields["tris"], fields[key], name, unit, disp, scale, lathe=lathe)
+        elif wb == "mouvement" and self._motion is not None:
+            self.viewer.set_mechanism(self._motion, self._frame)
+            if reframe:
+                self.viewer.view_top()
+            return
+        elif lathe:
+            self.viewer.set_turning(p.part, p.stock)
+        else:
+            shape = self.result.model.shape if self.result is not None else None
+            self.viewer.set_shape(shape)
+        if reframe:
+            self.viewer.view_iso()
+
+    # =========================================================== simulation
+    def _current_study(self) -> int | None:
+        key = self._selected_key()
+        if key and key[0] == "study":
+            return key[1]
+        return 0 if self.project and self.project.studies else None
+
+    def new_study(self, kind: str) -> None:
+        if self.project is None:
+            return
+        loads = ([{"kind": "encastrement", "target": "zmin", "values": {}},
+                  {"kind": "force", "target": "zmax", "values": {"fz": -1000.0}}] if kind == "statique" else
+                 [{"kind": "temperature", "target": "zmax", "values": {"T": 80.0}},
+                  {"kind": "convection", "target": "zmin", "values": {"h": 15.0, "T_inf": 20.0}}])
+        n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
+        self.project.studies.append({"name": f"{kind.capitalize()} {n}", "type": kind,
+                                     "mesh": {"size": 0, "auto_refine": kind == "statique", "tolerance": 3, "max_iter": 4},
+                                     "loads": loads})
+        self.workbench = "simulation"
+        self.actions_["wb:simulation"].setChecked(True)
+        self._fill_insert_toolbar()
+        self._after_structure_change(("study", len(self.project.studies) - 1))
+
+    def _study_edited(self) -> None:
+        idx = self._current_study()
+        if idx is not None:
+            self.sim_results.pop(idx, None)  # résultats périmés
+        self.dirty = True
+        self._update_title()
+        if idx is not None:
+            it = self._find_item(("study", idx))
+            if it:
+                it.setText(0, self.project.studies[idx].get("name", "Étude"))
+
+    def _study_text(self, idx: int) -> str:
+        folder = self.sim_results.get(idx)
+        if folder is None:
+            return "<i>Pas encore calculée.</i>"
+        import json
+
+        meta = json.loads((folder / "resultat.json").read_text(encoding="utf-8"))
+        sm = meta["summary"]
+        rows = [f"{html.escape(label(k))} : <b>{fmt_value(v)}</b>" for k, v in sm.items()
+                if k not in ("convergence", "maillage", "effort_applique_N", "reaction_N") and v is not None]
+        mesh = sm.get("maillage", {})
+        rows.append(f"Maillage : {mesh.get('elements', '?')} éléments T10, {mesh.get('nodes', '?')} nœuds, "
+                    f"qualité mini {mesh.get('quality_min', 0):.2f}")
+        rows += [f"<span style='color:#C42B1C'>⚠ {html.escape(w)}</span>" for w in meta.get("warnings", [])]
+        return "<br>".join(rows)
+
+    def _write_shape(self) -> Path | None:
+        from konvergo.cad import write_step
+        from konvergo.pipeline import project_shape
+
+        shape = project_shape(self.project)
+        if shape is None:
+            QMessageBox.information(self, "Konvergo", "La pièce est vide : rien à mailler ni à calculer.")
+            return None
+        path = self._tmp / "piece.step"
+        write_step(shape, path)
+        return path
+
+    def _start_worker(self, job: dict, on_done) -> bool:
+        import json
+
+        from konvergo.sim.worker import worker_command
+
+        if self._proc is not None:
+            QMessageBox.information(self, "Konvergo", "Un calcul est déjà en cours.")
+            return False
+        job_path = self._tmp / f"job-{id(job)}.json"
+        job_path.write_text(json.dumps(job, ensure_ascii=False), encoding="utf-8")
+        cmd = worker_command(job_path)
+        proc = QProcess(self)
+        proc.setProcessChannelMode(QProcess.SeparateChannels)
+        self._proc = proc
+        self._proc_error = ""
+        self.sim_text.setHtml("<b>Calcul en cours…</b>")
+
+        def read() -> None:
+            for line in bytes(proc.readAllStandardOutput()).decode("utf-8", "replace").splitlines():
+                if line.startswith("PROGRESS "):
+                    self.statusBar().showMessage(line[9:])
+                    self.sim_text.append(html.escape(line[9:]))
+                elif line.startswith("ERROR "):
+                    self._proc_error = line[6:]
+
+        def finished(code, _status) -> None:
+            read()
+            self._proc = None
+            QApplication.restoreOverrideCursor()
+            if code != 0 or self._proc_error:
+                err = self._proc_error or bytes(proc.readAllStandardError()).decode("utf-8", "replace")[-800:]
+                self.sim_text.append(f"<span style='color:#C42B1C'><b>Échec :</b> {html.escape(err)}</span>")
+                self._fill_messages([("error", err, "Simulation")])
+                self.statusBar().showMessage("Calcul en échec : voir Sortie > Résultats", 8000)
+                return
+            on_done()
+
+        proc.readyReadStandardOutput.connect(read)
+        proc.finished.connect(finished)
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        proc.start(cmd[0], cmd[1:])
+        return True
+
+    def wait_worker(self, timeout_ms: int = 600000) -> None:
+        """Attend la fin du calcul (tests, scripts)."""
+        if self._proc is not None:
+            self._proc.waitForFinished(timeout_ms)
+            QApplication.processEvents()
+
+    def run_selected_study(self) -> None:
+        if self.project is None:
+            return
+        idx = self._current_study()
+        if idx is None:
+            QMessageBox.information(self, "Konvergo", "Crée d'abord une étude (Insertion > Simulation).")
+            return
+        step = self._write_shape()
+        if step is None:
+            return
+        out = (self.project.out_dir if self.project.path else self._tmp) / "simulation" / f"etude-{idx + 1}"
+        job = {"step": str(step), "study": self.project.studies[idx], "out": str(out),
+               "material": self.session.library.material(self.project.material)}
+
+        def done() -> None:
+            self.sim_results[idx] = out
+            it = self._find_item(("study", idx))
+            if it:
+                it.setText(0, f"{self.project.studies[idx].get('name', 'Étude')} ✓")
+            self.sim_text.setHtml(f"<h3>{html.escape(self.project.studies[idx].get('name', ''))}</h3>"
+                                  + self._study_text(idx) + self._convergence_html(out))
+            if self.workbench != "simulation":
+                self.set_workbench("simulation", from_selection=True)
+            self._update_view(reframe=True)
+            if self._selected_key() == ("study", idx):
+                self._select(self.tree.currentItem())
+            self.statusBar().showMessage("Calcul terminé", 6000)
+
+        self._start_worker(job, done)
+
+    @staticmethod
+    def _convergence_html(folder: Path) -> str:
+        import json
+
+        meta = json.loads((folder / "resultat.json").read_text(encoding="utf-8"))
+        conv = meta["summary"].get("convergence", [])
+        if not conv:
+            return ""
+        keys = [k for k in conv[0] if k not in ("taille_mm", "elements")]
+        head = "".join(f"<th>{html.escape(label(k))}</th>" for k in ["taille_mm", "elements", *keys])
+        rows = "".join("<tr>" + "".join(f"<td>{v:.4g}</td>" if isinstance(v, float) else f"<td>{v}</td>"
+                                        for v in [c["taille_mm"], c["elements"], *[c[k] for k in keys]]) + "</tr>"
+                       for c in conv)
+        return f"<h4>Amélioration du maillage</h4><table border='1' cellspacing='0' cellpadding='3'><tr>{head}</tr>{rows}</table>"
+
+    def mesh_now(self) -> None:
+        if self.project is None:
+            return
+        step = self._write_shape()
+        if step is None:
+            return
+        idx = self._current_study()
+        size = float(self.project.studies[idx].get("mesh", {}).get("size", 0) or 0) if idx is not None else 0.0
+        out = self._tmp / "maillage"
+
+        def done() -> None:
+            import json
+
+            self.mesh_preview = out
+            info = json.loads((out / "maillage.json").read_text(encoding="utf-8"))
+            self.props_scroll.setWidget(InfoPanel("Maillage", self._mesh_text(info)))
+            if self.workbench != "maillage":
+                self.set_workbench("maillage", from_selection=True)
+            self._update_view(reframe=True)
+            self.statusBar().showMessage("Maillage terminé", 6000)
+
+        self._start_worker({"mode": "mesh", "step": str(step), "size": size, "out": str(out)}, done)
+
+    def _mesh_text(self, info: dict | None = None) -> str:
+        intro = ("Tétraèdres quadratiques à 10 nœuds (Gmsh), affinés automatiquement dans les zones courbes "
+                 "(trous, congés). La taille vient de l'étude sélectionnée (0 = automatique).<br>"
+                 "Outils > Mailler, puis regarde la vue. Les numéros de surfaces servent de cibles "
+                 "« surfaces:3,7 » dans les études.")
+        if not info:
+            return intro
+        st = info["stats"]
+        rows = "".join(f"<tr><td>{s['id']}</td><td>{html.escape(s['type'])}</td><td>{s['faces']}</td></tr>"
+                       for s in info["surfaces"])
+        return (f"{intro}<br><br><b>{st['elements']}</b> éléments, <b>{st['nodes']}</b> nœuds, taille "
+                f"{st['size_mm']:.2f} mm, qualité mini {st['quality_min']:.2f} (moyenne {st['quality_mean']:.2f})"
+                f"<br><br><table border='1' cellspacing='0' cellpadding='2'><tr><th>Surface</th><th>Type</th>"
+                f"<th>Faces</th></tr>{rows}</table>")
+
+    # =========================================================== mouvement
+    def new_mechanism(self, kind: str) -> None:
+        from konvergo.motion import MECHANISMS
+
+        if self.project is None:
+            return
+        spec = MECHANISMS[kind]
+        self.project.mechanisms.append({"type": kind, "name": spec["label"], "params": dict(spec["params"])})
+        self.workbench = "mouvement"
+        self.actions_["wb:mouvement"].setChecked(True)
+        self._fill_insert_toolbar()
+        self._after_structure_change(("mech", len(self.project.mechanisms) - 1))
+
+    def _current_mech(self) -> int | None:
+        key = self._selected_key()
+        if key and key[0] == "mech":
+            return key[1]
+        return 0 if self.project and self.project.mechanisms else None
+
+    def _load_motion(self, idx: int) -> None:
+        from konvergo.motion import MechanismError, solve
+
+        try:
+            self._motion = solve(self.project.mechanisms[idx])
+        except MechanismError as exc:
+            self._motion = None
+            self._fill_messages([("error", str(exc), self.project.mechanisms[idx].get("name", ""))])
+            self.viewer.clear()
+            return
+        self._frame = 0
+        self.plot_choice.blockSignals(True)
+        self.plot_choice.clear()
+        self.plot_choice.addItems(list(self._motion.outputs))
+        self.plot_choice.blockSignals(False)
+        self._draw_plot()
+        self._update_view(reframe=True)
+
+    def _mech_info(self, idx: int) -> str:
+        from konvergo.motion import MechanismError, solve
+
+        try:
+            m = solve(self.project.mechanisms[idx])
+        except MechanismError as exc:
+            return f"<span style='color:#C42B1C'>{html.escape(str(exc))}</span>"
+        return "<br>".join(f"{html.escape(label(k))} : <b>{fmt_value(v)}</b>" for k, v in m.info.items())
+
+    def _mech_edited(self) -> None:
+        self.dirty = True
+        self._update_title()
+        idx = self._current_mech()
+        if idx is not None:
+            it = self._find_item(("mech", idx))
+            if it:
+                it.setText(0, self.project.mechanisms[idx].get("name", "Mécanisme"))
+            playing = self._anim.isActive()
+            self._load_motion(idx)
+            if playing and self._motion is not None:
+                self._anim.start()
+
+    def _draw_plot(self) -> None:
+        if self.plot is None or self._motion is None:
+            return
+        import numpy as np
+
+        name = self.plot_choice.currentText() or next(iter(self._motion.outputs))
+        self.plot.clear()
+        self.plot.setLabel("left", f"{name} ({self._motion.units[name]})")
+        self.plot.plot(np.degrees(self._motion.theta), self._motion.outputs[name], pen={"color": "#0078D4", "width": 2})
+        self._cursor = self.plot.addLine(x=0, pen={"color": "#E8762B", "width": 1})
+
+    def toggle_play(self) -> None:
+        if self._motion is None:
+            idx = self._current_mech()
+            if idx is None:
+                QMessageBox.information(self, "Konvergo", "Crée d'abord un mécanisme (Insertion > Mouvement).")
+                return
+            self._load_motion(idx)
+        if self._motion is None:
+            return
+        if self.workbench != "mouvement":
+            self.set_workbench("mouvement", from_selection=True)
+        if self._anim.isActive():
+            self._anim.stop()
+        else:
+            self._anim.start()
+
+    def _anim_step(self) -> None:
+        if self._motion is None:
+            self._anim.stop()
+            return
+        self._frame = (self._frame + 4) % len(self._motion.theta)
+        self.viewer.show_frame(self._frame)
+        if self.plot is not None and getattr(self, "_cursor", None) is not None:
+            import math
+
+            self._cursor.setValue(math.degrees(self._motion.theta[self._frame]))
+
+    def record_gif(self, path: str | None = None, frames: int = 72, size=(720, 480)) -> Path | None:
+        if self._motion is None:
+            self.toggle_play()
+            self._anim.stop()
+        if self._motion is None:
+            return None
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la vidéo", "mecanisme.gif", "GIF animé (*.gif)")
+            if not path:
+                return None
+        from PIL import Image
+
+        was = self._anim.isActive()
+        self._anim.stop()
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        try:
+            n = len(self._motion.theta)
+            images = []
+            for k in range(frames):
+                self.viewer.show_frame(k * n // frames)
+                rgb = self.viewer.render_rgb(*size)
+                images.append(Image.fromarray(rgb).convert("P", palette=Image.ADAPTIVE, colors=128))
+            images[0].save(path, save_all=True, append_images=images[1:], duration=40, loop=0, optimize=True)
+        finally:
+            QApplication.restoreOverrideCursor()
+            if was:
+                self._anim.start()
+        self.statusBar().showMessage(f"Vidéo enregistrée : {path}", 8000)
+        return Path(path)
+
+    def export_csv(self) -> None:
+        from konvergo.motion import to_csv
+
+        if self._motion is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Exporter les courbes", "mecanisme.csv", "CSV (*.csv)")
+        if path:
+            Path(path).write_text(to_csv(self._motion), encoding="utf-8-sig")
+            self.statusBar().showMessage(f"Courbes exportées : {path}", 8000)
+
+    # =========================================================== studio
+    def _studio_editor(self) -> StudioEditor:
+        ed = StudioEditor(self.studio)
+        ed.changed.connect(self._update_view)
+        ed.shoot.connect(self.take_photo)
+        return ed
+
+    def take_photo(self, path: str | None = None) -> Path | None:
+        if self.project is None:
+            return None
+        if path is None:
+            default = f"{self.project.name}.png"
+            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la photo", default, "Image PNG (*.png)")
+            if not path:
+                return None
+        w, h = StudioEditor.RESOLUTIONS.get(self.studio["resolution"], (1920, 1080))
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        try:
+            save_rgba(self.viewer.photo(w, h, self.studio["background"]), path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Konvergo", f"Photo impossible : {exc}")
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.statusBar().showMessage(f"Photo enregistrée : {path} ({w} × {h})", 8000)
+        return Path(path)
+
+    # =========================================================== sélection d'arêtes
+    def _pick_edges(self, on: bool, editor, index: int) -> None:
+        from konvergo.model.build import build_model
+        from konvergo.model.document import PartModel
+        from konvergo.model.features import parse_points
+
+        try:
+            self.viewer.edge_picked.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        if on:
+            self._pick_editor = editor
+            before = PartModel(self.project.model.params, self.project.model.features[:index])
+            shape = build_model(before, self.project.path).shape  # on choisit les arêtes AVANT le congé
+            self.viewer.set_shape(shape)
+            self.viewer.pick_mode = True
+            self.viewer.set_highlight(parse_points(editor.feature.params.get("picked", "")))
+            self.viewer.edge_picked.connect(lambda pt: self.viewer.set_highlight(editor.toggle_point(pt)))
+            self.statusBar().showMessage("Sélection d'arêtes : clique sur les arêtes (clic-glisser pour tourner).")
+        else:
+            self._pick_editor = None
+            self.viewer.pick_mode = False
+            self.viewer.set_highlight([])
+            self.refresh()
+
+    # =========================================================== versions
+    def save_version(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        from konvergo.versions import save_version
+
+        if self.project is None:
+            return
+        if self.project.path is None or self.dirty:
+            if not self.save_project():
+                return
+        msg, ok = QInputDialog.getText(self, "Enregistrer une version", "Message (ce qui a changé) :")
+        if ok:
+            v = save_version(self.project, msg)
+            self.statusBar().showMessage(f"Version {v.id} enregistrée", 6000)
+
+    def show_versions(self) -> None:
+        from konvergo.gui.dialogs import VersionsDialog
+
+        if self.project is None:
+            return
+        if self.project.path is None:
+            QMessageBox.information(self, "Konvergo", "Enregistre d'abord le projet.")
+            return
+        dlg = VersionsDialog(self.project, self)
+        if dlg.exec() and dlg.restored is not None:
+            self._set_project(dlg.restored)
+            self.statusBar().showMessage("Version restaurée (l'état précédent a été gardé comme version).", 8000)
 
     # =========================================================== fichiers
     def _confirm_discard(self) -> bool:

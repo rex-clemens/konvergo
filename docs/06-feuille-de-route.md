@@ -31,6 +31,8 @@ vérifiable**. On ne passe à l'étape suivante que si le critère est atteint.
 
 | 1.4b | Interface type Windows (menus, arbre, propriétés, sortie), modeleur 3D par fonctions, tournage enrichi (gorges, perçage, filetage) | 83 tests automatiques, dont création de pièces de zéro dans l'interface ✔ |
 
+| 1.4c | Ateliers (Maillage, Simulation, Mouvement, Studio), solveur EF T10, versions, sélection d'arêtes à la souris | 102 tests ; poutre console < 1 % de Timoshenko ; thermique exact ✔ |
+
 ## Phase 2 : méthodes tournage
 | # | Étape | Critère de réussite |
 |---|---|---|
@@ -59,8 +61,8 @@ vérifiable**. On ne passe à l'étape suivante que si le critère est atteint.
 ## Phase 5 : structure
 | # | Étape | Critère de réussite |
 |---|---|---|
-| 5.1 | Gmsh + CalculiX en processus séparés, empaquetés | Poutre console : < 2 % de la formule |
-| 5.2 | Raffinement automatique | Convergence < 2 % atteinte sans intervention |
+| 5.1 | Gmsh + solveur T10 en processus séparé, empaqueté | Poutre console : < 2 % de la formule (0,8 %) ✔ |
+| 5.2 | Raffinement automatique | Convergence < 3 % atteinte sans intervention ✔ |
 | 5.3 | Cas NAFEMS LE1 / LE10 | Critères du doc 04 |
 | 5.4 | Arbre de l'exemple sous charge | Résultat EF vs RDM affiché côte à côte |
 

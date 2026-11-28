@@ -184,6 +184,63 @@ def _draw(name: str, p: QPainter) -> None:
             p.drawLine(QPointF(16, 12), QPointF(16, 23))
             p.drawLine(QPointF(16, 12), QPointF(4, 12))
             p.drawLine(QPointF(16, 12), QPointF(21, 7))
+    elif name == "mesh":
+        p.setBrush(FILL)
+        p.drawPolygon(_poly((3, 20), (12, 3), (21, 20)))
+        p.setPen(QPen(BLUE, 1.2))
+        p.drawPolyline(_poly((7.5, 11.5), (16.5, 11.5), (12, 20), (7.5, 11.5)))
+    elif name == "sim":
+        p.setPen(Qt.NoPen)
+        for k, col in enumerate(("#1E40C8", "#14B4E6", "#18B43A", "#F0D200", "#E0281E")):
+            p.setBrush(QColor(col))
+            p.drawRect(QRectF(3 + k * 3.6, 9 - k * 0.8, 3.7, 7 + k * 1.6))
+        p.setPen(QPen(INK, 1.2))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(3, 5.8, 18, 13.5))
+    elif name == "motion":
+        p.setBrush(ORANGE)
+        p.drawEllipse(QRectF(2, 9, 6, 6))
+        p.setPen(QPen(BLUE, 2.4))
+        p.drawLine(QPointF(5, 12), QPointF(9, 5))
+        p.drawLine(QPointF(9, 5), QPointF(17, 12))
+        p.setPen(QPen(INK, 1.4))
+        p.setBrush(FILL)
+        p.drawRect(QRectF(16, 9, 6, 6))
+        p.drawLine(QPointF(1, 19), QPointF(23, 19))
+    elif name == "studio":
+        p.setBrush(QColor("#3C4150"))
+        p.drawRoundedRect(QRectF(2, 7, 20, 13), 2, 2)
+        p.drawRect(QRectF(8, 4, 8, 4))
+        p.setBrush(QColor("white"))
+        p.drawEllipse(QRectF(7.5, 9, 9, 9))
+        p.setBrush(BLUE)
+        p.drawEllipse(QRectF(10, 11.5, 4, 4))
+    elif name == "design":
+        p.setPen(QPen(INK, 1.4))
+        p.setBrush(FILL)
+        p.drawPolygon(_poly((4, 20), (4, 9), (12, 4), (20, 9), (20, 20)))
+        p.setPen(QPen(ORANGE, 2))
+        p.drawLine(QPointF(8, 17), QPointF(19, 6))
+    elif name == "version":
+        p.setBrush(QColor("white"))
+        p.drawEllipse(QRectF(3, 3, 18, 18))
+        p.setPen(QPen(BLUE, 1.8))
+        p.drawLine(QPointF(12, 12), QPointF(12, 6.5))
+        p.drawLine(QPointF(12, 12), QPointF(16, 14))
+    elif name == "play":
+        p.setPen(Qt.NoPen)
+        p.setBrush(GREEN)
+        p.drawPolygon(_poly((6, 4), (20, 12), (6, 20)))
+    elif name == "record":
+        p.setPen(Qt.NoPen)
+        p.setBrush(RED)
+        p.drawEllipse(QRectF(5, 5, 14, 14))
+    elif name == "run":
+        p.setPen(Qt.NoPen)
+        p.setBrush(GREEN)
+        p.drawPolygon(_poly((5, 4), (19, 12), (5, 20)))
+        p.setBrush(QColor("#1E40C8"))
+        p.drawRect(QRectF(15, 15, 6, 6))
     elif name in ("ok", "error", "warning", "suppressed"):
         color = {"ok": GREEN, "error": RED, "warning": ORANGE, "suppressed": GREY}[name]
         p.setPen(Qt.NoPen)

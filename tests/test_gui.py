@@ -3,7 +3,8 @@ import os
 import pytest
 
 pytest.importorskip("PySide6")
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if not os.environ.get("KONVERGO_GL_TESTS"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -18,6 +19,18 @@ from konvergo.turning.part import Stock, TurnedPart  # noqa: E402
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+def needs_real_gl(app):
+    """Le rendu OpenGL hors écran plante (violation d'accès) sur la plateforme « offscreen » des tests."""
+    if app.platformName() == "offscreen":
+        pytest.skip("rendu OpenGL testé dans un vrai contexte graphique (KONVERGO_GL_TESTS=1)")
+
+
+def show(app, win):
+    win.show()
+    for _ in range(5):
+        app.processEvents()
 
 
 @pytest.fixture
@@ -39,7 +52,7 @@ def test_starts_without_document_like_a_windows_app(app, session):
     win = MainWindow(session)
     assert win.project is None and win.stack.currentIndex() == 0
     menus = [a.text().replace("&", "") for a in win.menuBar().actions()]
-    assert menus == ["Fichier", "Édition", "Affichage", "Insertion", "Outils", "Aide"]
+    assert menus == ["Fichier", "Édition", "Affichage", "Insertion", "Ateliers", "Outils", "Aide"]
     assert not win.actions_["save"].isEnabled()
 
 
@@ -141,3 +154,110 @@ def test_personal_material_is_saved_and_usable(app, isolated_home):
     dlg.name.setText("Inox 304L perso")
     dlg._save()
     assert Library.load().material("MonInox")["name"] == "Inox 304L perso"
+
+
+# ---------------------------------------------------------------- ateliers
+def test_workbenches_switch_toolbars(app, session, part_project):
+    win = MainWindow(session)
+    win.open_path(part_project.path)
+    for key in ("maillage", "simulation", "mouvement", "studio", "conception"):
+        win.set_workbench(key)
+        assert win.workbench == key
+        assert win.actions_[f"wb:{key}"].isChecked()
+    win.set_workbench("simulation")
+    texts = [a.text() for a in win.insert_tb.actions()]
+    assert any("statique" in t for t in texts)
+
+
+def test_simulation_runs_in_separate_process_and_shows_results(app, session):
+    pytest.importorskip("gmsh")
+    win = MainWindow(session)
+    win.open_example("platine")
+    win.project.studies[0]["mesh"] = {"size": 12, "auto_refine": False}
+    win.tree.setCurrentItem(win._find_item(("study", 0)))
+    win.run_selected_study()
+    win.wait_worker()
+    assert 0 in win.sim_results
+    assert win.viewer.mode == "result"
+    assert "Von Mises maximal" in win.sim_text.toPlainText()
+
+
+def test_mesh_preview(app, session):
+    pytest.importorskip("gmsh")
+    win = MainWindow(session)
+    win.open_example("arbre-etage")
+    win.mesh_now()
+    win.wait_worker()
+    assert win.mesh_preview is not None and win.viewer.mode == "mesh"
+
+
+def test_mechanism_animation_plot_and_gif(app, session, tmp_path):
+    win = MainWindow(session)
+    win.open_example("arbre-etage")
+    win.new_mechanism("bielle-manivelle")
+    assert win._motion is not None and win.viewer.mode == "mechanism"
+    win.toggle_play()
+    win._anim_step()
+    win.toggle_play()
+    assert win.plot_choice.count() == 4
+    needs_real_gl(app)
+    show(app, win)
+    gif = win.record_gif(str(tmp_path / "m.gif"), frames=6, size=(160, 120))
+    assert gif.exists() and gif.stat().st_size > 0
+
+
+def test_studio_photo(app, session, tmp_path):
+    win = MainWindow(session)
+    win.open_example("platine")
+    win.set_workbench("studio")
+    win.studio["resolution"] = "1280 × 720"
+    needs_real_gl(app)
+    show(app, win)
+    path = win.take_photo(str(tmp_path / "photo.png"))
+    from PySide6.QtGui import QImage
+
+    assert QImage(str(path)).width() == 1280
+
+
+def test_versions_from_the_window(app, session, part_project):
+    from konvergo.versions import list_versions, restore
+
+    win = MainWindow(session)
+    win.open_path(part_project.path)
+    win.insert_feature("box")
+    win.save_project()
+    from konvergo.versions import save_version
+
+    v = save_version(win.project, "un bloc")
+    win.project.model.features.clear()
+    win.save_project()
+    restored = restore(win.project, v)
+    win._set_project(restored)
+    assert len(win.project.model.features) == 1
+    assert len(list_versions(win.project)) == 2
+
+
+def test_edge_picking_through_the_feature_editor(app, session, part_project):
+    from konvergo.gui.properties import FeatureEditor
+    from konvergo.model.features import FEATURE_TYPES
+
+    win = MainWindow(session)
+    win.open_path(part_project.path)
+    win.insert_feature("box", {"centered": False, "length": "100", "width": "60", "height": "20"})
+    win.insert_feature("fillet", {"radius": "5", "edges": "sélection manuelle", "picked": ""})
+    feat = win.project.model.features[1]
+    ed = FeatureEditor(feat, FEATURE_TYPES["fillet"])
+    win._pick_edges(True, ed, 1)
+    assert win.viewer.pick_mode and win.viewer._pick_edges
+    ed.toggle_point((100.0, 60.0, 10.0))  # comme un clic sur l'arête verticale du coin
+    win._pick_edges(False, ed, 1)
+    win.refresh()
+    assert win.result.model.ok
+    assert win.result.model.volume_mm3 < 100 * 60 * 20
+
+
+def test_render_without_gl_context_raises_instead_of_crashing(app, session):
+    win = MainWindow(session)  # jamais affichée : pas de contexte OpenGL
+    win.open_example("platine")
+    with pytest.raises(RuntimeError, match="pas affichée"):
+        win.viewer.render_rgb(64, 64)

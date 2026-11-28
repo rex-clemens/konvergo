@@ -240,3 +240,33 @@ def build_part(project: Project, session: Session, write: bool = True, stock_mar
         (out / "rapport.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         res.files["rapport"] = out / "rapport.json"
     return res
+
+
+# --------------------------------------------------------------------------- géométrie commune
+def project_shape(project: Project):
+    """Solide B-rep du projet (pièce de tournage ou modèle), ou None."""
+    if project.kind == "part":
+        from konvergo.model.build import build_model
+
+        return build_model(project.model, project.path).shape
+    if not project.part.sections:
+        return None
+    from konvergo.cad import turned_solid
+
+    return turned_solid(project.part)
+
+
+def run_project_study(project: Project, session: Session, index: int, progress=None):
+    """Calcule une étude du projet dans ce processus (CLI, tests). Renvoie le StudyResult."""
+    import tempfile
+
+    from konvergo.cad import write_step
+    from konvergo.sim.study import StudyError, run_study
+
+    shape = project_shape(project)
+    if shape is None:
+        raise StudyError("La pièce est vide : rien à simuler.")
+    with tempfile.TemporaryDirectory() as tmp:
+        step = Path(tmp) / "piece.step"
+        write_step(shape, step)
+        return run_study(step, project.studies[index], session.library.material(project.material), progress)

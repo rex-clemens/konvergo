@@ -262,3 +262,66 @@ class MaterialDialog(QDialog):
         path.write_text(existing + header + material_to_toml(key, self.material()), encoding="utf-8")
         self.key = key
         self.accept()
+
+
+class VersionsDialog(QDialog):
+    """Historique des versions : liste, différences avec l'état actuel, restauration."""
+
+    def __init__(self, project: Project, parent=None):
+        from PySide6.QtGui import QFont
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter
+
+        from konvergo.versions import list_versions
+
+        super().__init__(parent)
+        self.setWindowTitle(f"Historique des versions — {project.name}")
+        self.resize(900, 560)
+        self.project = project
+        self.restored: Project | None = None
+        lay = QVBoxLayout(self)
+        split = QSplitter()
+        self.list = QListWidget()
+        for v in list_versions(project):
+            it = QListWidgetItem(f"{v.date.replace('T', ' ')}   {v.message}")
+            it.setData(256, v)  # Qt.UserRole
+            self.list.addItem(it)
+        self.diff = QPlainTextEdit()
+        self.diff.setReadOnly(True)
+        self.diff.setFont(QFont("Consolas", 9))
+        split.addWidget(self.list)
+        split.addWidget(self.diff)
+        split.setSizes([360, 540])
+        lay.addWidget(split, 1)
+        if self.list.count() == 0:
+            self.diff.setPlainText("Aucune version pour l'instant : Fichier > Enregistrer une version (Ctrl+Alt+S).")
+        self.list.currentItemChanged.connect(self._show)
+        buttons = QDialogButtonBox()
+        restore = buttons.addButton("Restaurer cette version", QDialogButtonBox.ActionRole)
+        restore.clicked.connect(self._restore)
+        buttons.addButton("Fermer", QDialogButtonBox.RejectRole).clicked.connect(self.reject)
+        lay.addWidget(buttons)
+        if self.list.count():
+            self.list.setCurrentRow(0)
+
+    def _version(self):
+        it = self.list.currentItem()
+        return it.data(256) if it else None
+
+    def _show(self, *_):
+        from konvergo.versions import diff
+
+        v = self._version()
+        if v is not None:
+            self.diff.setPlainText(diff(self.project, v))
+
+    def _restore(self) -> None:
+        from konvergo.versions import restore
+
+        v = self._version()
+        if v is None:
+            return
+        if QMessageBox.question(self, "Konvergo", f"Restaurer la version du {v.date.replace('T', ' ')} ?\n"
+                                "L'état actuel sera d'abord gardé comme version.") != QMessageBox.Yes:
+            return
+        self.restored = restore(self.project, v)
+        self.accept()

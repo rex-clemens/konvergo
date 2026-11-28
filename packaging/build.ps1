@@ -38,6 +38,8 @@ foreach ($ex in @("axe-filete", "platine")) {
     & $cli build (Join-Path $tmp $ex)
     if ($LASTEXITCODE -ne 0) { throw "L'exécutable échoue sur l'exemple $ex." }
 }
+& $cli sim (Join-Path $tmp "platine")
+if ($LASTEXITCODE -ne 0) { throw "La simulation (maillage Gmsh + solveur) échoue dans l'exécutable." }
 & $cli formulas check
 if ($LASTEXITCODE -ne 0) { throw "Les formules ne passent pas leurs tests dans l'exécutable." }
 Remove-Item Env:\KONVERGO_HOME

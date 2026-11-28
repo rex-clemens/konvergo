@@ -13,6 +13,10 @@ ICON = str(ROOT / "packaging" / "konvergo.ico")
 
 datas = [(str(SRC / "konvergo" / "data"), "konvergo/data")]
 binaries = collect_dynamic_libs("OCP")
+# Gmsh (mailleur, GPL) : sa DLL doit être à côté du module gmsh, à la racine de _internal
+import glob
+import sys as _sys
+binaries += [(dll, ".") for dll in glob.glob(str(Path(_sys.prefix) / "Lib" / "gmsh-*.dll"))]
 hiddenimports = collect_submodules("konvergo") + collect_submodules("pyqtgraph.opengl") + collect_submodules("OpenGL.platform") + ["OpenGL.arrays.numpymodule", "OpenGL.arrays.ctypesarrays", "OpenGL.arrays.lists", "OpenGL.arrays.numbers", "OpenGL.arrays.strings", "OpenGL.arrays.nones"]
 # Modules OCP importés à l'exécution (imports locaux dans konvergo.cad)
 hiddenimports += [
@@ -20,10 +24,12 @@ hiddenimports += [
     "OCP.BRepCheck", "OCP.IFSelect", "OCP.Interface", "OCP.STEPControl", "OCP.Message",
     "OCP.BRep", "OCP.BRepAdaptor", "OCP.BRepMesh", "OCP.GCPnts", "OCP.TopAbs", "OCP.TopExp", "OCP.TopLoc", "OCP.TopoDS",
     "OCP.BRepAlgoAPI", "OCP.BRepFilletAPI", "OCP.Bnd", "OCP.BRepBndLib", "OCP.GeomAbs",
+    "gmsh", "scipy.sparse", "scipy.sparse.linalg", "scipy.sparse.linalg._dsolve", "PIL.Image", "PIL.GifImagePlugin",
+    "PIL.PngImagePlugin",
 ]
 # Gros modules inutiles à Konvergo
 excludes = [
-    "tkinter", "matplotlib", "IPython", "scipy", "sklearn", "sympy", "pandas", "build123d",
+    "tkinter", "matplotlib", "IPython", "sklearn", "sympy", "pandas", "build123d",
     "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick",
     "PySide6.Qt3DCore", "PySide6.QtMultimedia", "PySide6.QtPdf",
 ]
