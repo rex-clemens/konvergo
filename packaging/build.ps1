@@ -54,7 +54,13 @@ $iscc = @(
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if ($iscc) {
     $version = (& $py -c "import konvergo; print(konvergo.__version__)").Trim()
-    & $iscc "/DAppVersion=$version" packaging\installer.iss
+    # l'antivirus bloque parfois l'écriture des ressources de l'installateur (erreur 110) : on réessaie
+    for ($i = 1; $i -le 4; $i++) {
+        & $iscc "/DAppVersion=$version" packaging\installer.iss
+        if ($LASTEXITCODE -eq 0) { break }
+        Write-Host "Inno Setup : nouvel essai ($i/4)…" -ForegroundColor Yellow
+        Start-Sleep -Seconds 15
+    }
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup a échoué." }
     Write-Host "Installateur : packaging\output\Konvergo-Setup-$version.exe" -ForegroundColor Green
 } else {
