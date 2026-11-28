@@ -39,6 +39,11 @@ def save_version(project: Project, message: str) -> Version:
     folder.mkdir(parents=True, exist_ok=True)
     now = _dt.datetime.now()
     vid = now.strftime("%Y%m%d-%H%M%S-%f")
+    # l'horloge peut renvoyer deux fois la même heure : une version ne doit JAMAIS en écraser une autre
+    base, k = vid, 1
+    while (folder / f"{vid}.json").exists():
+        vid = f"{base}{k:02d}"
+        k += 1
     data = project.to_dict()
     data["_version"] = {"id": vid, "date": now.isoformat(timespec="seconds"), "message": message.strip() or "(sans message)"}
     path = folder / f"{vid}.json"

@@ -81,3 +81,29 @@ def test_manual_edge_selection_by_midpoint():
     r = build_model(PartModel({}, box + [Feature("fillet", "C", {"radius": "5", "edges": "sélection manuelle",
                                                                  "picked": "300,300,300"})]))
     assert "introuvable" in r.log[1].message
+
+
+
+def test_versions_never_overwrite_each_other_even_at_same_instant(tmp_path, monkeypatch):
+    import datetime as dt
+
+    from konvergo.paths import data_dir
+    from konvergo.project import Project
+    from konvergo import versions
+
+    shutil.copytree(data_dir() / "examples" / "arbre-etage", tmp_path / "p")
+    p = Project.load(tmp_path / "p")
+    frozen = dt.datetime(2026, 11, 28, 12, 0, 0, 0)
+
+    class FixedDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(versions._dt, "datetime", FixedDateTime)  # horloge bloquée : même instant
+    v1 = versions.save_version(p, "A")
+    p.part.sections[0].diameter = 22
+    p.save()
+    restored = versions.restore(p, v1)  # enregistre « Avant restauration » au même instant
+    assert restored.part.sections[0].diameter == 20
+    assert len(versions.list_versions(restored)) == 2
