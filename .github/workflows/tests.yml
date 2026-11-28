@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Installation
-        run: python -m pip install -e ".[cad,gui,dev]"
+        run: python -m pip install -e ".[cad,gui,sim,dev]"
       - name: Formules
         run: konvergo formulas check
       - name: Tests

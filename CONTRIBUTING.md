@@ -10,7 +10,7 @@ Merci ! Quelques règles simples.
 ## Environnement
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[cad,gui,dev]"
+.\.venv\Scripts\python -m pip install -e ".[cad,gui,sim,dev]"
 .\.venv\Scripts\python -m pytest
 ```
 

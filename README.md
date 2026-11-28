@@ -31,7 +31,7 @@ résultat découle du projet et peut être vérifié.
 git clone https://github.com/ashbornarise/Konvergo.git
 cd Konvergo
 python -m venv .venv
-.\.venv\Scripts\python -m pip install -e ".[cad,gui,dev]"
+.\.venv\Scripts\python -m pip install -e ".[cad,gui,sim,dev]"
 
 .\.venv\Scripts\konvergo                          # interface graphique
 .\.venv\Scripts\konvergo new C:\temp\mon-arbre     # projet à partir de l'exemple

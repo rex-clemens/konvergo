@@ -5,7 +5,7 @@
 2. Environnement de développement, depuis la racine du dépôt :
    ```powershell
    python -m venv .venv
-   .\.venv\Scripts\python -m pip install -e ".[cad,gui,dev]"
+   .\.venv\Scripts\python -m pip install -e ".[cad,gui,sim,dev]"
    ```
 3. Inno Setup 6, pour l'installateur :
    ```powershell
