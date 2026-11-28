@@ -1,0 +1,52 @@
+KONVERGO : KIT LOGO
+===================
+
+Concept : six rayons qui convergent vers un nœud central (le maillage, et l'idée
+de réunir tous les outils en un seul).
+
+CONTENU
+-------
+vectoriel/       SVG, la référence. Texte déjà converti en tracés (aucune police à installer).
+                 marque seule, logo horizontal, logo vertical, en 4 variantes :
+                   color    traits marine + nœud orange   -> fonds clairs
+                   reverse  traits blancs + nœud orange   -> fonds sombres
+                   black    tout en noir                  -> impression 1 couleur
+                   white    tout en blanc                 -> fonds colorés ou photos
+png/marque/      marque seule en PNG transparent, de 16 à 1024 px
+png/lockups/     logos horizontal et vertical en PNG transparent (1000 et 2000 px)
+icones/          icône d'application (arrondie), apple-touch-icon, icône "maskable",
+                 favicon.ico (16/32/48/64) et favicon.svg
+social/          aperçu social pour un dépôt GitHub (1280 x 640)
+realiste-3d/     version réaliste (métal brossé + bille orange), détourée
+                   marque-transparent        fond transparent, sans halo : fonds clairs ou sombres
+                   marque-fond-blanc / marine  prête à poser
+                   marque-halo-fond-marine   avec la lueur orange : fonds sombres uniquement
+                   logo-horizontal / vertical, "pour-fond-clair" (texte marine) ou "pour-fond-sombre" (texte blanc)
+source/          image d'origine générée, non retouchée
+
+COULEURS
+--------
+Marine   #0F1B2D
+Orange   #F25C1F
+Crème    #F6F4EF  (fond doux optionnel)
+
+TYPOGRAPHIE
+-----------
+Space Grotesk SemiBold (licence libre SIL OFL), approche -3 % pour le mot "konvergo".
+
+RÈGLES D'USAGE
+--------------
+- Espace libre autour du logo : au moins la largeur du nœud orange sur chaque côté
+  (environ 1/6 de la hauteur de la marque).
+- Taille minimale : 16 px pour la marque plate, 64 px pour la version réaliste.
+  En dessous de 64 px, utilise toujours la version plate (dossier vectoriel ou png).
+- La version réaliste sert aux grandes tailles (présentations, bannières, site).
+  Pour le dépôt, l'icône et le favicon, préfère la version plate.
+- Ne pas déformer, pivoter, recolorer le nœud ni ajouter d'ombre.
+
+À SAVOIR
+--------
+- Aucune recherche d'antériorité ni de dépôt de marque n'a été faite : vérifie que le
+  nom et le logo sont libres avant un usage commercial.
+- La version réaliste vient d'un générateur d'images : relis ses conditions d'utilisation
+  si tu l'utilises commercialement.

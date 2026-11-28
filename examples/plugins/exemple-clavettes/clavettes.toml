@@ -1,0 +1,18 @@
+domain = "clavettes"
+
+[[formula]]
+id = "clavettes.pression_matage"
+name = "Pression de matage sur une clavette parallèle"
+description = "Hypothèse simplifiée : effort tangentiel F = 2T/d réparti sur la demi-hauteur h/2 et la longueur utile l."
+expression = "4 * T / (d * h * l)"
+result = { symbol = "p", unit = "MPa" }
+inputs = [
+  { symbol = "T", unit = "N·mm", description = "Couple transmis" },
+  { symbol = "d", unit = "mm", description = "Diamètre de l'arbre" },
+  { symbol = "h", unit = "mm", description = "Hauteur de la clavette" },
+  { symbol = "l", unit = "mm", description = "Longueur utile" },
+]
+reference = "p = 2T/(d·(h/2)·l), formulaire de construction mécanique."
+[[formula.test]]
+inputs = { T = 50000, d = 20, h = 6, l = 20 }
+expected = 83.333333

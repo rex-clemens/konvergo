@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "konvergo"
+version = "0.1.0"
+description = "Konvergo : de l'idée à la fabrication dans un seul projet (CAO, bureau d'études, métrologie, simulation, méthodes)."
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "Konvergo contributors" }]
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+cad = ["cadquery-ocp-novtk>=7.8"]
+gui = ["PySide6>=6.8"]
+dev = ["pytest>=8", "pyinstaller>=6.10", "pillow>=10"]
+all = ["konvergo[cad,gui]"]
+
+[project.scripts]
+konvergo = "konvergo.cli:main"
+
+[project.gui-scripts]
+konvergo-gui = "konvergo.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+konvergo = ["data/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,49 @@
+# Bibliothèque de matériaux.
+# Conditions de coupe : valeurs de départ prudentes pour plaquettes carbure
+# revêtues, à ajuster selon le fournisseur d'outils et la machine.
+# Un fichier du même nom dans %APPDATA%\Konvergo\library\ complète ou remplace
+# ces entrées (voir docs/personnalisation.md).
+
+[C45]
+name = "Acier C45 (XC48)"
+density = 7850          # kg/m³
+price_per_kg = 2.5      # €/kg (ordre de grandeur, barre étirée)
+E = 210000              # MPa
+Re = 340                # MPa (état normalisé, ordre de grandeur)
+kc = 2100               # N/mm², effort spécifique de coupe pour h ≈ 0,2 mm
+turning.rough = { vc = 200, f = 0.25, ap = 2.0 }
+turning.finish = { vc = 250, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 100, f = 0.05 }
+
+[S235]
+name = "Acier de construction S235"
+density = 7850
+price_per_kg = 1.8
+E = 210000
+Re = 235
+kc = 1800
+turning.rough = { vc = 220, f = 0.28, ap = 2.5 }
+turning.finish = { vc = 270, f = 0.12, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 110, f = 0.06 }
+
+[AlMg1SiCu]
+name = "Aluminium 6061 (AlMg1SiCu)"
+density = 2700
+price_per_kg = 6.0
+E = 69000
+Re = 240
+kc = 800
+turning.rough = { vc = 500, f = 0.30, ap = 3.0 }
+turning.finish = { vc = 600, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 250, f = 0.08 }
+
+[CuZn39Pb3]
+name = "Laiton de décolletage CuZn39Pb3"
+density = 8470
+price_per_kg = 8.0
+E = 96000
+Re = 250
+kc = 780
+turning.rough = { vc = 300, f = 0.25, ap = 2.5 }
+turning.finish = { vc = 350, f = 0.10, allowance_x = 0.20, allowance_z = 0.10 }
+turning.parting = { vc = 150, f = 0.06 }

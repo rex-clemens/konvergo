@@ -1,0 +1,59 @@
+# Recette PyInstaller : produit dist/Konvergo/ avec deux exécutables
+#   Konvergo.exe      interface graphique (sans console)
+#   konvergo-cli.exe  ligne de commande (tests, scripts, intégration)
+# Lancer avec : pyinstaller packaging/konvergo.spec --noconfirm   (voir packaging/build.ps1)
+
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+
+ROOT = Path(SPECPATH).parent
+SRC = ROOT / "src"
+ICON = str(ROOT / "packaging" / "konvergo.ico")
+
+datas = [(str(SRC / "konvergo" / "data"), "konvergo/data")]
+binaries = collect_dynamic_libs("OCP")
+hiddenimports = collect_submodules("konvergo")
+# Modules OCP importés à l'exécution (imports locaux dans konvergo.cad)
+hiddenimports += [
+    "OCP.BRepBuilderAPI", "OCP.BRepPrimAPI", "OCP.gp", "OCP.BRepGProp", "OCP.GProp",
+    "OCP.BRepCheck", "OCP.IFSelect", "OCP.Interface", "OCP.STEPControl", "OCP.Message",
+]
+# Gros modules inutiles à Konvergo
+excludes = [
+    "tkinter", "matplotlib", "IPython", "scipy", "sklearn", "sympy", "pandas", "build123d",
+    "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQml", "PySide6.QtQuick",
+    "PySide6.Qt3DCore", "PySide6.QtMultimedia", "PySide6.QtPdf",
+]
+
+
+def analysis(script):
+    return Analysis(
+        [str(ROOT / "packaging" / script)],
+        pathex=[str(SRC)],
+        binaries=binaries,
+        datas=datas,
+        hiddenimports=hiddenimports,
+        excludes=excludes,
+        noarchive=False,
+    )
+
+
+a_gui = analysis("entry_gui.py")
+a_cli = analysis("entry_cli.py")
+
+exe_gui = EXE(
+    PYZ(a_gui.pure), a_gui.scripts, [],
+    exclude_binaries=True, name="Konvergo", icon=ICON, console=False,
+    version=str(ROOT / "packaging" / "version_info.txt"),
+)
+exe_cli = EXE(
+    PYZ(a_cli.pure), a_cli.scripts, [],
+    exclude_binaries=True, name="konvergo-cli", icon=ICON, console=True,
+    version=str(ROOT / "packaging" / "version_info.txt"),
+)
+coll = COLLECT(
+    exe_gui, a_gui.binaries, a_gui.datas,
+    exe_cli, a_cli.binaries, a_cli.datas,
+    name="Konvergo",
+)

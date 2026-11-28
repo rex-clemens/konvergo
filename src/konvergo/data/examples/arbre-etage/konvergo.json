@@ -1,0 +1,33 @@
+{
+  "format_version": 1,
+  "name": "Arbre étagé (exemple)",
+  "notes": "Cas de test MVP : arbre en C45 tourné en une opération, avec tolérances, calcul de flexion et tronçonnage.",
+  "material": "C45",
+  "machine": "tour-2axes-generique",
+  "postprocessor": "iso-fanuc",
+  "program_number": 1,
+  "quantity": 50,
+  "stock": { "diameter": 40, "length": 120, "face_allowance": 1.0 },
+  "part": {
+    "parting_off": true,
+    "sections": [
+      { "diameter": 20, "length": 25, "chamfer": 1.0, "tolerance": "h7" },
+      { "diameter": 30, "length": 35, "chamfer": 1.0 },
+      { "diameter": 38, "length": 20, "chamfer": 0.5, "tolerance": "g6" }
+    ]
+  },
+  "calculations": [
+    {
+      "label": "Flexion du bout d'arbre Ø20 (M = 50 N·m)",
+      "formula": "rdm.contrainte_flexion_arbre",
+      "inputs": { "M": 50000, "d": "part.sections[0].diameter" },
+      "limit": 170
+    },
+    {
+      "label": "Flèche du bout d'arbre en console (F = 1 kN à 25 mm)",
+      "formula": "rdm.fleche_console",
+      "inputs": { "F": 1000, "L": "part.sections[0].length", "E": 210000, "I": 7853.98 },
+      "limit": 0.05
+    }
+  ]
+}

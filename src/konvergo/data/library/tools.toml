@@ -1,0 +1,21 @@
+# Bibliothèque d'outils de tournage.
+# position : numéro de poste tourelle (et de correcteur) utilisé dans le programme.
+
+[T01]
+name = "Ébauche extérieure, plaquette CNMG 120408"
+kind = "turning"
+position = 1
+nose_radius = 0.8
+
+[T02]
+name = "Finition extérieure, plaquette VBMT 160404"
+kind = "turning"
+position = 2
+nose_radius = 0.4
+
+[T03]
+name = "Tronçonnage, lame largeur 3 mm (point de référence : arête droite)"
+kind = "parting"
+position = 3
+width = 3.0
+nose_radius = 0.2

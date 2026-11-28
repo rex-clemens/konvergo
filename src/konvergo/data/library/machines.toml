@@ -1,0 +1,19 @@
+# Bibliothèque de machines.
+# Coordonnées en X diamétral (convention des tours CN), Z positif vers la
+# contre-pointe, Z0 sur la face finie de la pièce.
+
+["tour-2axes-generique"]
+name = "Tour CN 2 axes générique (commande ISO type Fanuc)"
+kind = "lathe"
+max_rpm = 3000
+power_kw = 7.5
+efficiency = 0.8
+rapid_mm_min = 6000      # vitesse rapide (accélérations ignorées)
+tool_change_s = 3
+hourly_rate = 45.0       # €/h, coût machine + opérateur
+setup_min = 30           # temps de réglage de la série
+min_grip = 30            # longueur minimale de prise dans le mandrin (mm)
+safe_clearance = 2.0     # garde de sécurité en approche (mm)
+home = { x = 150.0, z = 100.0 }
+turret = { rough = "T01", finish = "T02", parting = "T03" }
+post = { emit_g21 = true, comments = true }

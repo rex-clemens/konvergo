@@ -1,0 +1,49 @@
+﻿# Construit l'exécutable Windows de Konvergo, puis l'installateur si Inno Setup est présent.
+# Usage (depuis la racine du dépôt, environnement virtuel prêt) :
+#   powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+# Étapes : tests -> PyInstaller -> test de fumée de l'exécutable -> Inno Setup.
+
+# Les étapes natives (pytest, PyInstaller…) sont vérifiées via $LASTEXITCODE ; "Continue" évite que
+# Windows PowerShell 5.1 traite leurs messages d'information sur stderr comme des erreurs fatales.
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+$py = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $py)) { throw "Environnement virtuel introuvable : lance d'abord l'installation (README)." }
+
+Write-Host "1/4 Tests automatiques" -ForegroundColor Cyan
+& $py -m pytest -q
+if ($LASTEXITCODE -ne 0) { throw "Les tests échouent : pas de construction." }
+
+Write-Host "2/4 PyInstaller" -ForegroundColor Cyan
+& $py -m PyInstaller packaging\konvergo.spec --noconfirm --clean --distpath dist --workpath build
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué." }
+
+Write-Host "3/4 Test de fumée de l'exécutable" -ForegroundColor Cyan
+$cli = Join-Path $root "dist\Konvergo\konvergo-cli.exe"
+$tmp = Join-Path $env:TEMP ("konvergo-smoke-" + [guid]::NewGuid())
+$env:KONVERGO_HOME = Join-Path $tmp "home"
+& $cli new (Join-Path $tmp "projet")
+& $cli build (Join-Path $tmp "projet")
+if ($LASTEXITCODE -ne 0) { throw "L'exécutable ne calcule pas correctement le projet d'exemple." }
+& $cli formulas check
+if ($LASTEXITCODE -ne 0) { throw "Les formules ne passent pas leurs tests dans l'exécutable." }
+Remove-Item Env:\KONVERGO_HOME
+Remove-Item -Recurse -Force $tmp
+
+Write-Host "4/4 Installateur" -ForegroundColor Cyan
+$iscc = @(
+    (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source,
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($iscc) {
+    $version = (& $py -c "import konvergo; print(konvergo.__version__)").Trim()
+    & $iscc "/DAppVersion=$version" packaging\installer.iss
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup a échoué." }
+    Write-Host "Installateur : packaging\output\Konvergo-Setup-$version.exe" -ForegroundColor Green
+} else {
+    Write-Host "Inno Setup 6 non trouvé : seul dist\Konvergo\ a été produit." -ForegroundColor Yellow
+    Write-Host "Installe-le (winget install JRSoftware.InnoSetup) puis relance ce script."
+}

@@ -1,0 +1,123 @@
+# Formules d'usinage (tournage et fraisage).
+# Unités de travail : mm, mm/tr, m/min, tr/min, min, kW.
+# Format documenté dans docs/formules.md.
+
+domain = "usinage"
+
+[[formula]]
+id = "usinage.vitesse_rotation"
+name = "Vitesse de rotation de broche"
+description = "Vitesse de rotation qui donne la vitesse de coupe Vc sur le diamètre D."
+expression = "1000 * Vc / (pi * D)"
+result = { symbol = "N", unit = "tr/min", description = "Vitesse de rotation" }
+inputs = [
+  { symbol = "Vc", unit = "m/min", description = "Vitesse de coupe" },
+  { symbol = "D", unit = "mm", description = "Diamètre usiné (pièce en tournage, outil en fraisage)" },
+]
+reference = "Relation cinématique Vc = π·D·N/1000 (tout manuel d'usinage, ex. Sandvik Coromant, Formules de tournage)."
+[[formula.test]]
+inputs = { Vc = 200, D = 40 }
+expected = 1591.549431
+
+[[formula]]
+id = "usinage.vitesse_coupe"
+name = "Vitesse de coupe"
+expression = "pi * D * N / 1000"
+result = { symbol = "Vc", unit = "m/min" }
+inputs = [
+  { symbol = "D", unit = "mm", description = "Diamètre" },
+  { symbol = "N", unit = "tr/min", description = "Vitesse de rotation" },
+]
+reference = "Relation cinématique Vc = π·D·N/1000."
+[[formula.test]]
+inputs = { D = 40, N = 1591.549431 }
+expected = 200
+
+[[formula]]
+id = "usinage.vitesse_avance"
+name = "Vitesse d'avance (tournage)"
+expression = "f * N"
+result = { symbol = "Vf", unit = "mm/min" }
+inputs = [
+  { symbol = "f", unit = "mm/tr", description = "Avance par tour" },
+  { symbol = "N", unit = "tr/min", description = "Vitesse de rotation" },
+]
+reference = "Vf = f·N."
+[[formula.test]]
+inputs = { f = 0.2, N = 1000 }
+expected = 200
+
+[[formula]]
+id = "usinage.temps_coupe"
+name = "Temps de coupe d'une passe"
+expression = "L / Vf"
+result = { symbol = "tc", unit = "min" }
+inputs = [
+  { symbol = "L", unit = "mm", description = "Longueur parcourue en avance travail" },
+  { symbol = "Vf", unit = "mm/min", description = "Vitesse d'avance" },
+]
+reference = "tc = L / Vf."
+[[formula.test]]
+inputs = { L = 100, Vf = 200 }
+expected = 0.5
+
+[[formula]]
+id = "usinage.puissance_coupe"
+name = "Puissance de coupe (tournage)"
+description = "Puissance à la pointe de l'outil. kc dépend de la matière et de l'épaisseur de copeau : valeur indicative."
+expression = "Vc * ap * f * kc / 60000"
+result = { symbol = "Pc", unit = "kW" }
+inputs = [
+  { symbol = "Vc", unit = "m/min", description = "Vitesse de coupe" },
+  { symbol = "ap", unit = "mm", description = "Profondeur de passe (radiale)" },
+  { symbol = "f", unit = "mm/tr", description = "Avance par tour" },
+  { symbol = "kc", unit = "N/mm²", description = "Effort spécifique de coupe" },
+]
+reference = "Pc = Vc·ap·f·kc / 60 000 (Sandvik Coromant, formules de tournage)."
+[[formula.test]]
+inputs = { Vc = 200, ap = 2, f = 0.3, kc = 2100 }
+expected = 4.2
+
+[[formula]]
+id = "usinage.puissance_moteur"
+name = "Puissance moteur nécessaire"
+expression = "Pc / eta"
+result = { symbol = "Pm", unit = "kW" }
+inputs = [
+  { symbol = "Pc", unit = "kW", description = "Puissance de coupe" },
+  { symbol = "eta", unit = "-", description = "Rendement de la chaîne cinématique (0,7 à 0,9)" },
+]
+reference = "Pm = Pc / η."
+[[formula.test]]
+inputs = { Pc = 4.2, eta = 0.8 }
+expected = 5.25
+
+[[formula]]
+id = "usinage.rugosite_theorique"
+name = "Rugosité théorique Rt (tournage)"
+description = "Hauteur de crête théorique laissée par un bec de rayon r. Ra réel ≈ Rt/4, à vérifier sur pièce."
+expression = "1000 * f**2 / (8 * r)"
+result = { symbol = "Rt", unit = "µm" }
+inputs = [
+  { symbol = "f", unit = "mm/tr", description = "Avance par tour" },
+  { symbol = "r", unit = "mm", description = "Rayon de bec de l'outil" },
+]
+reference = "Rt = f²/(8·rε), géométrie de la trace d'outil."
+[[formula.test]]
+inputs = { f = 0.1, r = 0.4 }
+expected = 3.125
+
+[[formula]]
+id = "usinage.debit_copeaux"
+name = "Débit de copeaux (tournage)"
+expression = "Vc * ap * f"
+result = { symbol = "Q", unit = "cm³/min" }
+inputs = [
+  { symbol = "Vc", unit = "m/min", description = "Vitesse de coupe" },
+  { symbol = "ap", unit = "mm", description = "Profondeur de passe" },
+  { symbol = "f", unit = "mm/tr", description = "Avance par tour" },
+]
+reference = "Q = Vc·ap·f."
+[[formula.test]]
+inputs = { Vc = 200, ap = 2, f = 0.3 }
+expected = 120

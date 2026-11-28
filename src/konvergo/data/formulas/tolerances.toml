@@ -1,0 +1,33 @@
+# Tolérancement dimensionnel.
+# Les valeurs normalisées ISO 286 (IT, écarts fondamentaux) sont dans
+# data/library/iso286.toml : ce sont elles qui font foi. Les formules
+# ci-dessous servent à comprendre d'où viennent les tables.
+
+domain = "tolerances"
+
+[[formula]]
+id = "tolerances.facteur_tolerance"
+name = "Unité de tolérance i (ISO 286-1, D ≤ 500 mm)"
+description = "D est la moyenne géométrique des bornes de la plage de diamètres (ex. 18-30 → √(18·30))."
+expression = "0.45 * cbrt(D) + 0.001 * D"
+result = { symbol = "i", unit = "µm" }
+inputs = [{ symbol = "D", unit = "mm", description = "Moyenne géométrique de la plage" }]
+reference = "ISO 286-1, facteur de tolérance normalisé. IT7 = 16·i (avant arrondi normalisé)."
+[[formula.test]]
+inputs = { D = 23.2379 }
+expected = 1.307375
+
+[[formula]]
+id = "tolerances.cote_moyenne"
+name = "Cote moyenne (cote à programmer)"
+expression = "nominal + (es + ei) / 2"
+result = { symbol = "c_moy", unit = "mm" }
+inputs = [
+  { symbol = "nominal", unit = "mm", description = "Cote nominale" },
+  { symbol = "es", unit = "mm", description = "Écart supérieur" },
+  { symbol = "ei", unit = "mm", description = "Écart inférieur" },
+]
+reference = "Pratique bureau des méthodes : on vise le milieu de l'intervalle de tolérance."
+[[formula.test]]
+inputs = { nominal = 20, es = 0, ei = -0.021 }
+expected = 19.9895

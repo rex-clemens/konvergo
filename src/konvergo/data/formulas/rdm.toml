@@ -1,0 +1,117 @@
+# Résistance des matériaux : formules classiques (hypothèses de la théorie des poutres).
+# Unités de travail : N, mm, N·mm, MPa (= N/mm²).
+
+domain = "rdm"
+
+[[formula]]
+id = "rdm.inertie_section_circulaire"
+name = "Moment quadratique d'une section circulaire pleine"
+expression = "pi * d**4 / 64"
+result = { symbol = "I", unit = "mm⁴" }
+inputs = [{ symbol = "d", unit = "mm", description = "Diamètre" }]
+reference = "I = π·d⁴/64."
+[[formula.test]]
+inputs = { d = 20 }
+expected = 7853.981634
+
+[[formula]]
+id = "rdm.contrainte_traction"
+name = "Contrainte normale de traction / compression"
+expression = "F / S"
+result = { symbol = "sigma", unit = "MPa" }
+inputs = [
+  { symbol = "F", unit = "N", description = "Effort normal" },
+  { symbol = "S", unit = "mm²", description = "Aire de la section" },
+]
+reference = "σ = F/S."
+[[formula.test]]
+inputs = { F = 10000, S = 314.159265 }
+expected = 31.830989
+
+[[formula]]
+id = "rdm.contrainte_flexion_arbre"
+name = "Contrainte maximale de flexion, arbre plein"
+expression = "32 * M / (pi * d**3)"
+result = { symbol = "sigma_f", unit = "MPa" }
+inputs = [
+  { symbol = "M", unit = "N·mm", description = "Moment fléchissant" },
+  { symbol = "d", unit = "mm", description = "Diamètre de l'arbre" },
+]
+reference = "σ = M·(d/2)/I = 32·M/(π·d³)."
+[[formula.test]]
+inputs = { M = 50000, d = 20 }
+expected = 63.661977
+
+[[formula]]
+id = "rdm.contrainte_torsion_arbre"
+name = "Contrainte maximale de torsion, arbre plein"
+expression = "16 * T / (pi * d**3)"
+result = { symbol = "tau", unit = "MPa" }
+inputs = [
+  { symbol = "T", unit = "N·mm", description = "Couple de torsion" },
+  { symbol = "d", unit = "mm", description = "Diamètre de l'arbre" },
+]
+reference = "τ = T·(d/2)/I0 = 16·T/(π·d³)."
+[[formula.test]]
+inputs = { T = 50000, d = 20 }
+expected = 31.830989
+
+[[formula]]
+id = "rdm.von_mises_flexion_torsion"
+name = "Contrainte équivalente de Von Mises (flexion + torsion)"
+expression = "sqrt(sigma**2 + 3 * tau**2)"
+result = { symbol = "sigma_eq", unit = "MPa" }
+inputs = [
+  { symbol = "sigma", unit = "MPa", description = "Contrainte normale" },
+  { symbol = "tau", unit = "MPa", description = "Contrainte de cisaillement" },
+]
+reference = "Critère de Von Mises pour un état plan σ, τ."
+[[formula.test]]
+inputs = { sigma = 63.661977, tau = 31.830989 }
+expected = 84.21688
+
+[[formula]]
+id = "rdm.coefficient_securite"
+name = "Coefficient de sécurité"
+expression = "Re / sigma_eq"
+result = { symbol = "s", unit = "-" }
+inputs = [
+  { symbol = "Re", unit = "MPa", description = "Limite d'élasticité" },
+  { symbol = "sigma_eq", unit = "MPa", description = "Contrainte équivalente" },
+]
+reference = "s = Re / σeq."
+[[formula.test]]
+inputs = { Re = 355, sigma_eq = 84.21688 }
+expected = 4.215307
+
+[[formula]]
+id = "rdm.fleche_console"
+name = "Flèche d'une poutre console, effort en bout"
+expression = "F * L**3 / (3 * E * I)"
+result = { symbol = "delta", unit = "mm" }
+inputs = [
+  { symbol = "F", unit = "N", description = "Effort en bout" },
+  { symbol = "L", unit = "mm", description = "Longueur en porte-à-faux" },
+  { symbol = "E", unit = "MPa", description = "Module d'Young" },
+  { symbol = "I", unit = "mm⁴", description = "Moment quadratique" },
+]
+reference = "δ = F·L³/(3·E·I) (formulaire RDM, poutre encastrée-libre)."
+[[formula.test]]
+inputs = { F = 1000, L = 100, E = 210000, I = 7853.981634 }
+expected = 0.202101515
+
+[[formula]]
+id = "rdm.fleche_appuis_charge_centree"
+name = "Flèche d'une poutre sur deux appuis, charge centrée"
+expression = "F * L**3 / (48 * E * I)"
+result = { symbol = "delta", unit = "mm" }
+inputs = [
+  { symbol = "F", unit = "N", description = "Effort au milieu" },
+  { symbol = "L", unit = "mm", description = "Distance entre appuis" },
+  { symbol = "E", unit = "MPa", description = "Module d'Young" },
+  { symbol = "I", unit = "mm⁴", description = "Moment quadratique" },
+]
+reference = "δ = F·L³/(48·E·I)."
+[[formula.test]]
+inputs = { F = 1000, L = 200, E = 210000, I = 7853.981634 }
+expected = 0.101050758
