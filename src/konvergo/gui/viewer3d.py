@@ -198,6 +198,11 @@ class Viewer3D(QWidget):
         self._field = (pts, tris, values, label, unit, nodes)
         self._redraw()
 
+    def set_points(self, points, values, label: str, unit: str) -> None:
+        self.mode, self._lathe = "points", False
+        self._field = (points, None, values, label, unit, None)
+        self._redraw()
+
     def set_mechanism(self, motion, frame: int = 0) -> None:
         self.mode, self._lathe = "mechanism", False
         self._mech = motion
@@ -229,6 +234,12 @@ class Viewer3D(QWidget):
             bounds += self._draw_field(gl)
         elif self.mode == "mechanism" and self._mech is not None:
             bounds += self._draw_mechanism(gl)
+        elif self.mode == "points" and self._field is not None:
+            pts, _t, values, label, unit, _o = self._field
+            vmin, vmax = float(np.min(values)), float(np.max(values))
+            self._add(gl.GLScatterPlotItem(pos=pts, color=colormap(values, vmin, vmax), size=4, pxMode=True))
+            self._show_legend(label, unit, vmin, vmax)
+            bounds.append(pts)
         if bounds:
             allp = np.vstack(bounds)
             lo, hi = allp.min(0), allp.max(0)

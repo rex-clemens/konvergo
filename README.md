@@ -57,12 +57,16 @@ installateur (si Inno Setup est installé). Détails : [docs/build-windows.md](d
 | Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), **onglet Preuves** : tes vérifications reliées à tes cotes | Mise en plan PDF/DXF, nomenclature |
 | Méthodes | Tournage (dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage) et **fraisage 2,5 axes** (surfaçage, ébauche par niveaux, finition, perçage G83) ; temps, coûts ; programmes ISO vérifiés par simulation | Arcs, G96/G41, reprises, fraisage multi-phases, contrat de phase |
 | Métrologie | — | Plan de contrôle, mesures, scan vs CAO |
-| Simulation | **Éléments finis** statiques et thermiques (T10, validés), maillage Gmsh avec **amélioration automatique** ; **CFD 2D** laminaire validée (Poiseuille, Ghia, Nusselt) donnant h pour la thermique ; **mouvement** (bielle-manivelle, quadrilatère), animation, courbes, vidéo GIF | CFD 3D turbulente (OpenFOAM), dynamique multicorps |
+| Simulation | **Éléments finis** statiques et thermiques (T10, validés), maillage Gmsh avec **amélioration automatique** ; **CFD 2D** laminaire validée (Poiseuille, Ghia, Nusselt) donnant h pour la thermique ; **CFD 3D turbulente avec OpenFOAM** (cas généré automatiquement, calcul dans WSL) ; **mouvement** (bielle-manivelle, quadrilatère), animation, courbes, vidéo GIF | CFD 3D turbulente (OpenFOAM), dynamique multicorps |
 | Studio | Photos haute définition (jusqu'à 4K, fond transparent ou dégradé) | Rendu réaliste |
 | Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
 
 ⚠️ **Sécurité** : un programme généré doit être simulé sur la commande et validé par une
 personne qualifiée avant tout usinage.
+
+## Packs
+
+Le cœur de Konvergo reste léger ; les contenus optionnels (matériaux, normes, extensions, outils comme OpenFOAM) s'installent en **packs** vérifiés par SHA-256 : Outils > Packs, ou `konvergo packs available` puis `konvergo packs install <id>`. Créer un pack : `konvergo packs build <dossier>` (voir [docs/guide-ateliers.md](docs/guide-ateliers.md)).
 
 ## Documentation
 
@@ -72,6 +76,7 @@ personne qualifiée avant tout usinage.
 4. [Validation sur cas de référence](docs/04-validation.md)
 5. [Plan de test avec les camarades](docs/05-tests-camarades.md)
 6. [Feuille de route](docs/06-feuille-de-route.md)
+7. [Plan d'acquisition des normes, conventions et spécifications](docs/plan-normes.md)
 
 Référence : [formules](docs/formules.md) · [extensions (API)](docs/extensions.md) ·
 [personnalisation](docs/personnalisation.md) · [glossaire](docs/glossaire.md) ·

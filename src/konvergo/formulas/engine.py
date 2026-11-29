@@ -230,6 +230,10 @@ class FormulaLibrary:
         lib = cls()
         lib.load_dir(data_dir() / "formulas", builtin=True)
         if include_user:
+            from konvergo.packs import content_dirs
+
+            for folder in content_dirs("formulas"):  # formules apportées par les packs
+                lib.load_dir(folder, builtin=False, strict=False)
             # Une formule utilisateur cassée ne doit pas empêcher l'application de démarrer.
             lib.load_dir(user_dir() / "formulas", builtin=False, strict=False)
         return lib

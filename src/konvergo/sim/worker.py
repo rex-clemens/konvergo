@@ -27,6 +27,8 @@ def run_job(job_path: Path) -> int:
             save_mesh_preview(Path(job["step"]), float(job["size"]), Path(job["out"]), say)
             print("DONE", flush=True)
             return 0
+        if job["study"].get("type") == "openfoam":
+            return _run_openfoam(job, say)
         if job["study"].get("type") == "fluide":
             from konvergo.cfd import run_cfd_study, save_cfd
 
@@ -72,6 +74,38 @@ def save_mesh_preview(step: Path, size: float, out: Path, say=print) -> dict:
                          for s in m.surfaces]}
     (out / "maillage.json").write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
     return info
+
+
+def _run_openfoam(job: dict, say) -> int:
+    import numpy as np
+
+    from konvergo import openfoam as of
+    from konvergo.cad import read_step
+
+    out = Path(job["out"])
+    case = out / "cas-openfoam"
+    say("Écriture du cas OpenFOAM (STL, maillage, réglages)…")
+    ref = of.write_case(read_step(Path(job["step"])), job["study"], case)
+    runtime = of.detect_runtime()
+    meta = {"study": job["study"], "kind": "openfoam", "converged": False, "warnings": [],
+            "summary": {"reynolds": ref["Re"], "vitesse_entree_m_s": ref["U"], "fluide": ref["fluid"],
+                        "cas_openfoam": str(case)}}
+    if runtime is None:
+        meta["warnings"].append("OpenFOAM n'est pas installé (WSL + Ubuntu) : le cas est écrit, prêt à être "
+                                f"calculé avec ./Allrun ({case}). Voir Outils > Packs > OpenFOAM.")
+        say("OpenFOAM non détecté : cas écrit sans calcul.")
+    else:
+        say(f"OpenFOAM détecté ({runtime['distro']}) : maillage et calcul, cela peut prendre plusieurs minutes…")
+        of.run_case(case, runtime, lambda line: say(line[:160]) if line else None)
+        meta["summary"].update(of.summarize(case, ref))
+        meta["converged"] = True
+        plane = of.read_plane(case)
+        if plane is not None:
+            np.savez_compressed(out / "resultat_openfoam.npz", points=plane[0], vitesse=plane[1])
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "resultat.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("DONE", flush=True)
+    return 0
 
 
 def worker_command(job_path: Path) -> list[str]:

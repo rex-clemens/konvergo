@@ -1,0 +1,7 @@
+# Classes de qualité des vis (ISO 898-1) : Rm et Re (ou Rp0,2) nominaux, en MPa.
+"4.6" = { Rm = 400, Re = 240 }
+"5.6" = { Rm = 500, Re = 300 }
+"6.8" = { Rm = 600, Re = 480 }
+"8.8" = { Rm = 800, Re = 640 }
+"10.9" = { Rm = 1000, Re = 900 }
+"12.9" = { Rm = 1200, Re = 1080 }

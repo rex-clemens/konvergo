@@ -25,7 +25,7 @@ hiddenimports += [
     "OCP.BRep", "OCP.BRepAdaptor", "OCP.BRepMesh", "OCP.GCPnts", "OCP.TopAbs", "OCP.TopExp", "OCP.TopLoc", "OCP.TopoDS",
     "OCP.BRepAlgoAPI", "OCP.BRepFilletAPI", "OCP.Bnd", "OCP.BRepBndLib", "OCP.GeomAbs",
     "gmsh", "scipy.sparse", "scipy.sparse.linalg", "scipy.sparse.linalg._dsolve", "PIL.Image", "PIL.GifImagePlugin",
-    "PIL.PngImagePlugin", "shapely", "shapely.geometry", "shapely.ops", "OCP.BRepClass3d", "OCP.BRepLProp",
+    "PIL.PngImagePlugin", "shapely", "shapely.geometry", "shapely.ops", "OCP.BRepClass3d", "OCP.BRepLProp", "OCP.StlAPI",
 ]
 # Gros modules inutiles à Konvergo
 excludes = [

@@ -64,7 +64,9 @@ LABELS = {
     "trainee_N_par_m": "Traînée (N par m de profondeur)", "coefficient_trainee": "Coefficient de traînée Cd",
     "h_moyen_W_m2K": "Coefficient d'échange h moyen (W/(m²·K))", "nusselt": "Nombre de Nusselt",
     "chaleur_W_par_m": "Chaleur cédée (W par m de profondeur)", "maillage": "Grille", "pas_de_temps": "Pas de temps",
-    "fluide": "Fluide", "section_mm2": "Section de la pièce (mm²)", "hauteur_section_mm": "Hauteur de la coupe (mm)",
+    "fluide": "Fluide", "section_mm2": "Section de la pièce (mm²)", "coefficient_portance": "Coefficient de portance Cl",
+    "trainee_N": "Traînée (N)", "portance_N": "Portance (N)", "iterations_solveur": "Itérations du solveur",
+    "cas_openfoam": "Dossier du cas OpenFOAM", "hauteur_section_mm": "Hauteur de la coupe (mm)",
     "course_mm": "Course (mm)", "vitesse_max_m_s": "Vitesse maxi (m/s)", "acceleration_max_m_s2": "Accélération maxi (m/s²)",
     "obliquite_max_deg": "Obliquité maxi de la bielle (°)", "periode_s": "Période (s)",
     "debattement_balancier_deg": "Débattement du balancier (°)", "transmission_min_deg": "Angle de transmission mini (°)",
@@ -228,6 +230,9 @@ class MainWindow(QMainWindow):
           "Nouvelle étude thermique (conduction, convection)")
         A("study:fluide", "Étude &fluide (CFD 2D)", lambda: self.new_study("fluide"), None, "sim",
           "Écoulement autour de la pièce : vitesse, pression, coefficient d'échange h")
+        A("study:openfoam", "Étude fluide &3D (OpenFOAM)", lambda: self.new_study("openfoam"), None, "sim",
+          "Écoulement 3D turbulent autour de la pièce, calculé par OpenFOAM")
+        A("packs", "&Packs…", self.show_packs, None, "material", "Installer, activer ou retirer des packs")
         A("run", "&Calculer", self.run_selected_study, "F9", "run", "Lancer le calcul de l'étude sélectionnée")
         A("mesh_now", "&Mailler", self.mesh_now, None, "mesh", "Mailler la pièce (aperçu)")
         A("milling", "Gamme de &fraisage", self.run_milling, "F6", "gamme",
@@ -289,7 +294,7 @@ class MainWindow(QMainWindow):
         sub = m.addMenu(icon("turning"), "Tournage")
         sub.addActions(self.turning_menu_actions)
         sub = m.addMenu(icon("sim"), "Simulation")
-        sub.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["run"]])
+        sub.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["study:openfoam"], a["run"]])
         sub = m.addMenu(icon("motion"), "Mouvement")
         sub.addActions([a["mech:bielle-manivelle"], a["mech:quadrilatere"], a["play"], a["gif"]])
         m = mb.addMenu("A&teliers")
@@ -298,7 +303,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Outils")
         m.addActions([a["photo"], a["mesh_now"]])
         m.addSeparator()
-        m.addActions([a["material"], a["userdir"], a["plugins"]])
+        m.addActions([a["packs"], a["material"], a["userdir"], a["plugins"]])
         m = mb.addMenu("&Aide")
         m.addActions([a["docs"], a["about"]])
 
@@ -353,7 +358,8 @@ class MainWindow(QMainWindow):
         elif wb == "maillage":
             self.insert_tb.addAction(a["mesh_now"])
         elif wb == "simulation":
-            self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["run"]])
+            self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"],
+                                       a["study:openfoam"], a["run"]])
             self.insert_tb.addSeparator()
             self.insert_tb.addWidget(QLabel(" Champ : "))
             self.insert_tb.addWidget(self.field_box)
@@ -534,7 +540,7 @@ class MainWindow(QMainWindow):
             act.setEnabled(has and not is_part)
         self.actions_["milling"].setEnabled(is_part)
         self.mill_result = None
-        for key in ("study:statique", "study:thermique", "study:fluide", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
+        for key in ("study:statique", "study:thermique", "study:fluide", "study:openfoam", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
                     "play", "gif", "photo", "version_save", "versions"):
             self.actions_[key].setEnabled(has)
         for key, _, _ in WORKBENCHES:
@@ -1154,6 +1160,15 @@ class MainWindow(QMainWindow):
             data = np.load(self.mesh_preview / "maillage.npz")
             self.viewer.set_mesh_skin(data["nodes"], data["tris"], lathe=lathe)
         elif wb == "simulation" and self._current_study() in self.sim_results and \
+                (self.sim_results[self._current_study()] / "resultat_openfoam.npz").exists():
+            import numpy as np
+
+            data = np.load(self.sim_results[self._current_study()] / "resultat_openfoam.npz")
+            self.viewer.set_points(data["points"], data["vitesse"], "Vitesse", "m/s")
+            if reframe:
+                self.viewer.view_top()
+            return
+        elif wb == "simulation" and self._current_study() in self.sim_results and \
                 (self.sim_results[self._current_study()] / "resultat_cfd.npz").exists():
             import numpy as np
 
@@ -1264,6 +1279,15 @@ class MainWindow(QMainWindow):
 
     def new_study(self, kind: str) -> None:
         if self.project is None:
+            return
+        if kind == "openfoam":
+            n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
+            self.project.studies.append({"name": f"OpenFOAM {n}", "type": "openfoam", "fluid": "air",
+                                         "velocity": 2.0, "iterations": 400, "refinement": 2})
+            self.workbench = "simulation"
+            self.actions_["wb:simulation"].setChecked(True)
+            self._fill_insert_toolbar()
+            self._after_structure_change(("study", len(self.project.studies) - 1))
             return
         if kind == "fluide":
             n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
@@ -1600,6 +1624,19 @@ class MainWindow(QMainWindow):
         if path:
             Path(path).write_text(to_csv(self._motion), encoding="utf-8-sig")
             self.statusBar().showMessage(f"Courbes exportées : {path}", 8000)
+
+    # =========================================================== packs
+    def show_packs(self) -> None:
+        from konvergo.gui.dialogs import PacksDialog
+
+        dlg = PacksDialog(self)
+        dlg.exec()
+        if dlg.changed:  # rechargement des formules, bibliothèques et extensions
+            self.session = Session.create()
+            self.proofs.formulas = self.session.formulas
+            if self.project is not None:
+                self._set_project(self.project) if not self.dirty else self.refresh()
+            self.statusBar().showMessage("Packs mis à jour : formules, bibliothèques et extensions rechargées.", 8000)
 
     # =========================================================== studio
     def _studio_editor(self) -> StudioEditor:

@@ -142,7 +142,10 @@ def load_plugins(formulas: FormulaLibrary, extra_dirs: list[Path] | None = None,
 
     dirs: list[Path] = list(extra_dirs or [])
     if include_user:
+        from konvergo.packs import content_dirs
+
         dirs.append(user_dir() / "plugins")
+        dirs += content_dirs("plugins")  # extensions apportées par les packs
     for base in dirs:
         if not base.is_dir():
             continue

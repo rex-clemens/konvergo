@@ -325,3 +325,112 @@ class VersionsDialog(QDialog):
             return
         self.restored = restore(self.project, v)
         self.accept()
+
+
+
+class PacksDialog(QDialog):
+    """Gestionnaire de packs : installés et disponibles, installation, activation, suppression."""
+
+    def __init__(self, parent=None):
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget
+
+        super().__init__(parent)
+        self.setWindowTitle("Packs Konvergo")
+        self.resize(860, 460)
+        self.changed = False
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Les packs ajoutent des matériaux, des formules, des normes, des extensions ou des outils. "
+                             "Le cœur de Konvergo reste léger ; on n'installe que ce dont on a besoin."))
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Pack", "Version", "État", "Contenu", "Identifiant"])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        lay.addWidget(self.table, 1)
+        row = QHBoxLayout()
+        for text, slot in (("Installer / mettre à jour", self._download), ("Installer depuis un fichier…", self._from_file),
+                           ("Activer / désactiver", self._toggle), ("Désinstaller", self._remove)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        close = QPushButton("Fermer")
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.status = QLabel()
+        lay.addWidget(self.status)
+        self._fill()
+
+    def _fill(self) -> None:
+        from PySide6.QtWidgets import QTableWidgetItem
+
+        from konvergo import packs
+
+        inst = {p.id: p for p in packs.installed()}
+        rows = list(inst.values()) + [p for p in packs.catalog() if p.id not in inst]
+        cat = {p.id: p for p in packs.catalog()}
+        self.table.setRowCount(len(rows))
+        for r, p in enumerate(rows):
+            if p.id in inst:
+                state = "activé" if p.enabled else "désactivé"
+                newer = cat.get(p.id)
+                if newer and newer.version != p.version:
+                    state += f" (mise à jour {newer.version})"
+            else:
+                state = f"disponible ({p.size_mb:.1f} Mo)"
+            for c, val in enumerate([p.name, p.version, state, ", ".join(p.provides), p.id]):
+                self.table.setItem(r, c, QTableWidgetItem(val))
+
+    def _selected_id(self):
+        r = self.table.currentRow()
+        return self.table.item(r, 4).text() if r >= 0 and self.table.item(r, 4) else None
+
+    def _run(self, fn, ok_msg) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from konvergo.packs import PackError
+
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        try:
+            fn()
+            self.changed = True
+            self.status.setText(ok_msg)
+        except (PackError, OSError) as exc:
+            QMessageBox.warning(self, "Packs", str(exc))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._fill()
+
+    def _download(self) -> None:
+        from konvergo import packs
+
+        pid = self._selected_id()
+        entry = next((p for p in packs.catalog() if p.id == pid), None)
+        if entry is None:
+            QMessageBox.information(self, "Packs", "Choisis un pack du catalogue.")
+            return
+        self._run(lambda: packs.download(entry), f"« {entry.name} » installé (empreinte SHA-256 vérifiée).")
+
+    def _from_file(self) -> None:
+        from konvergo import packs
+
+        path, _ = QFileDialog.getOpenFileName(self, "Installer un pack", "", "Pack Konvergo (*.kvpack)")
+        if path:
+            self._run(lambda: packs.install_file(Path(path)), "Pack installé depuis le fichier.")
+
+    def _toggle(self) -> None:
+        from konvergo import packs
+
+        pid = self._selected_id()
+        inst = {p.id: p for p in packs.installed()}
+        if pid in inst:
+            self._run(lambda: packs.set_enabled(pid, not inst[pid].enabled), "État du pack modifié.")
+
+    def _remove(self) -> None:
+        from konvergo import packs
+
+        pid = self._selected_id()
+        if pid and QMessageBox.question(self, "Packs", f"Désinstaller « {pid} » ?") == QMessageBox.Yes:
+            self._run(lambda: packs.uninstall(pid), "Pack désinstallé.")

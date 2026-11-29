@@ -1,0 +1,47 @@
+domain = "visserie"
+
+[[formula]]
+id = "visserie.section_resistante"
+name = "Section résistante d'une vis (As)"
+expression = "pi / 4 * (d - 0.9382 * P)**2"
+result = { symbol = "As", unit = "mm²" }
+inputs = [{ symbol = "d", unit = "mm", description = "Diamètre nominal" }, { symbol = "P", unit = "mm", description = "Pas" }]
+reference = "ISO 898-1 : As = π/4·((d2 + d3)/2)² = π/4·(d − 0,9382·P)²."
+[[formula.test]]
+inputs = { d = 10, P = 1.5 }
+expected = 57.99
+tolerance = 0.002
+
+[[formula]]
+id = "visserie.contrainte_vis"
+name = "Contrainte de traction dans une vis"
+expression = "F / As"
+result = { symbol = "sigma", unit = "MPa" }
+inputs = [{ symbol = "F", unit = "N", description = "Effort axial" }, { symbol = "As", unit = "mm²", description = "Section résistante" }]
+reference = "σ = F / As."
+[[formula.test]]
+inputs = { F = 20000, As = 58 }
+expected = 344.83
+
+[[formula]]
+id = "visserie.couple_serrage"
+name = "Couple de serrage (formule simplifiée)"
+description = "K ≈ 0,2 pour une vis acier non lubrifiée ; la dispersion réelle du serrage est de ±25 % ou plus."
+expression = "K * F * d / 1000"
+result = { symbol = "T", unit = "N·m" }
+inputs = [{ symbol = "K", unit = "-", description = "Coefficient de couple" }, { symbol = "F", unit = "N", description = "Précharge" }, { symbol = "d", unit = "mm", description = "Diamètre nominal" }]
+reference = "T = K·F·d (approche simplifiée ; méthode complète : VDI 2230)."
+[[formula.test]]
+inputs = { K = 0.2, F = 20000, d = 10 }
+expected = 40.0
+
+[[formula]]
+id = "visserie.pression_sous_tete"
+name = "Pression sous tête de vis"
+expression = "F / (pi / 4 * (dw**2 - dh**2))"
+result = { symbol = "p", unit = "MPa" }
+inputs = [{ symbol = "F", unit = "N", description = "Effort axial" }, { symbol = "dw", unit = "mm", description = "Diamètre d'appui de la tête" }, { symbol = "dh", unit = "mm", description = "Diamètre du trou de passage" }]
+reference = "p = F / (π/4·(dw² − dh²))."
+[[formula.test]]
+inputs = { F = 20000, dw = 16, dh = 11 }
+expected = 188.62

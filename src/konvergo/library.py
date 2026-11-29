@@ -29,6 +29,7 @@ class Library:
     iso286: dict = field(default_factory=dict)
     overrides: list[str] = field(default_factory=list)
     load_errors: list[str] = field(default_factory=list)
+    tables: dict[str, dict] = field(default_factory=dict)  # tables de données des packs (normes, catalogues)
 
     @classmethod
     def load(cls, include_user: bool = True) -> "Library":
@@ -38,6 +39,22 @@ class Library:
             getattr(lib, cat).update(_read(builtin / f"{cat}.toml"))
         lib.iso286 = _read(builtin / "iso286.toml")
         if include_user:
+            from konvergo.packs import content_dirs
+
+            for folder in content_dirs("library"):  # bibliothèques des packs (avant l'utilisateur)
+                for cat in CATEGORIES:
+                    path = folder / f"{cat}.toml"
+                    if path.exists():
+                        try:
+                            getattr(lib, cat).update(_read(path))
+                        except (tomllib.TOMLDecodeError, OSError) as exc:
+                            lib.load_errors.append(f"{path} : {exc}")
+            for folder in content_dirs("tables"):
+                for path in sorted(folder.glob("*.toml")):
+                    try:
+                        lib.tables[path.stem] = _read(path)
+                    except (tomllib.TOMLDecodeError, OSError) as exc:
+                        lib.load_errors.append(f"{path} : {exc}")
             user = user_dir() / "library"
             for cat in CATEGORIES:
                 path = user / f"{cat}.toml"

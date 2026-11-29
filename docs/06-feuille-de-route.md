@@ -33,6 +33,8 @@ vérifiable**. On ne passe à l'étape suivante que si le critère est atteint.
 
 | 1.4c | Ateliers (Maillage, Simulation, Mouvement, Studio), solveur EF T10, versions, sélection d'arêtes à la souris | 102 tests ; poutre console < 1 % de Timoshenko ; thermique exact ✔ |
 
+| 1.4d | Packs (catalogue vérifié SHA-256, 3 packs), connecteur OpenFOAM (cas 3D généré), plan normes | Téléchargement réel d'un pack depuis GitHub ✔ ; cas OpenFOAM complet généré ✔ ; **calcul OpenFOAM réel : après installation** |
+
 ## Phase 2 : méthodes tournage
 | # | Étape | Critère de réussite |
 |---|---|---|

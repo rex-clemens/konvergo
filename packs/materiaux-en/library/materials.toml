@@ -1,0 +1,92 @@
+# Pack « Matériaux EN » : valeurs TYPIQUES issues de fiches publiques (ordre de grandeur).
+# Pour un calcul de dimensionnement, prendre les valeurs du certificat matière (EN 10204 3.1).
+
+[S355]
+name = "Acier S355 (EN 10025-2)"
+density = 7850
+price_per_kg = 1.9
+E = 210000
+Re = 355
+nu = 0.30
+k_th = 50
+kc = 1900
+turning.rough = { vc = 210, f = 0.28, ap = 2.5 }
+turning.finish = { vc = 260, f = 0.12, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 110, f = 0.06 }
+turning.drill = { vc = 90, f = 0.18 }
+turning.thread = { vc = 130 }
+milling.face = { vc = 210, fz = 0.14, ap = 1.5 }
+milling.rough = { vc = 160, fz = 0.07, ap = 3, ae = 0.45 }
+milling.finish = { vc = 190, fz = 0.05, allowance = 0.3 }
+
+["42CrMo4"]
+name = "Acier 42CrMo4 trempé-revenu (EN 10083-3)"
+density = 7850
+price_per_kg = 3.5
+E = 210000
+Re = 650
+nu = 0.29
+k_th = 42
+kc = 2300
+turning.rough = { vc = 160, f = 0.25, ap = 2.0 }
+turning.finish = { vc = 200, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 80, f = 0.04 }
+turning.drill = { vc = 60, f = 0.12 }
+turning.thread = { vc = 100 }
+milling.face = { vc = 160, fz = 0.10, ap = 1.0 }
+milling.rough = { vc = 120, fz = 0.05, ap = 2, ae = 0.4 }
+milling.finish = { vc = 150, fz = 0.04, allowance = 0.3 }
+
+["X2CrNi18-9"]
+name = "Inox austénitique X2CrNi18-9 / 304L (EN 10088-3)"
+density = 7900
+price_per_kg = 5.0
+E = 193000
+Re = 200
+nu = 0.29
+k_th = 16
+kc = 2400
+turning.rough = { vc = 150, f = 0.22, ap = 2.0 }
+turning.finish = { vc = 180, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 70, f = 0.04 }
+turning.drill = { vc = 40, f = 0.10 }
+turning.thread = { vc = 80 }
+milling.face = { vc = 140, fz = 0.10, ap = 1.0 }
+milling.rough = { vc = 100, fz = 0.05, ap = 2, ae = 0.4 }
+milling.finish = { vc = 130, fz = 0.04, allowance = 0.3 }
+
+["EN-AW-7075"]
+name = "Aluminium EN AW-7075 T6 (EN 573-3)"
+density = 2810
+price_per_kg = 9.0
+E = 71700
+Re = 500
+nu = 0.33
+k_th = 130
+kc = 900
+turning.rough = { vc = 450, f = 0.28, ap = 3.0 }
+turning.finish = { vc = 550, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 220, f = 0.08 }
+turning.drill = { vc = 180, f = 0.18 }
+turning.thread = { vc = 220 }
+milling.face = { vc = 700, fz = 0.12, ap = 2.0 }
+milling.rough = { vc = 400, fz = 0.07, ap = 4, ae = 0.45 }
+milling.finish = { vc = 550, fz = 0.05, allowance = 0.3 }
+
+["POM-C"]
+name = "Polyacétal POM-C (copolymère)"
+density = 1410
+price_per_kg = 6.0
+E = 2800
+Re = 65
+nu = 0.35
+k_th = 0.31
+kc = 150
+turning.rough = { vc = 300, f = 0.30, ap = 3.0 }
+turning.finish = { vc = 400, f = 0.10, allowance_x = 0.25, allowance_z = 0.10 }
+turning.parting = { vc = 200, f = 0.10 }
+turning.drill = { vc = 100, f = 0.15 }
+turning.thread = { vc = 150 }
+milling.face = { vc = 400, fz = 0.15, ap = 2.0 }
+milling.rough = { vc = 300, fz = 0.10, ap = 4, ae = 0.5 }
+milling.finish = { vc = 400, fz = 0.06, allowance = 0.3 }

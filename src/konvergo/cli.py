@@ -227,6 +227,50 @@ def cmd_sim_worker(args) -> int:
     return run_job(Path(args.job))
 
 
+def cmd_packs(args) -> int:
+    from konvergo import packs
+
+    try:
+        if args.action == "list":
+            items = packs.installed()
+            for p in items:
+                state = "activé" if p.enabled else "désactivé"
+                print(f"{p.id:<22} {p.version:<8} {state:<10} {p.name} — {', '.join(p.provides)}")
+            if not items:
+                print("Aucun pack installé.")
+            print(f"Dossier : {packs.packs_dir()}")
+        elif args.action == "available":
+            installed = {p.id: p.version for p in packs.installed()}
+            for p in packs.catalog():
+                mark = f"installé ({installed[p.id]})" if p.id in installed else "disponible"
+                print(f"{p.id:<22} {p.version:<8} {p.size_mb:>6.1f} Mo  {mark:<16} {p.name}")
+        elif args.action == "install":
+            src = Path(args.target)
+            if src.exists():
+                info = packs.install_file(src, args.sha256)
+            else:
+                entry = next((p for p in packs.catalog() if p.id == args.target), None)
+                if entry is None:
+                    print(f"« {args.target} » n'est ni un fichier .kvpack ni un pack du catalogue.")
+                    return 2
+                info = packs.download(entry, lambda n: print(f"\r  {n / 1e6:.1f} Mo", end="", flush=True))
+                print()
+            print(f"Pack installé : {info.name} {info.version}")
+        elif args.action == "remove":
+            packs.uninstall(args.target)
+            print(f"Pack « {args.target} » désinstallé.")
+        elif args.action in ("enable", "disable"):
+            packs.set_enabled(args.target, args.action == "enable")
+            print(f"Pack « {args.target} » {'activé' if args.action == 'enable' else 'désactivé'}.")
+        elif args.action == "build":
+            out, sha = packs.build(Path(args.target), Path(args.out))
+            print(f"{out}\nSHA-256 : {sha}\nTaille : {out.stat().st_size / 1e6:.2f} Mo")
+        return 0
+    except packs.PackError as exc:
+        print(f"Erreur : {exc}")
+        return 2
+
+
 def cmd_gui(args) -> int:
     from konvergo.gui.app import main as gui_main
 
@@ -260,6 +304,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("plugins", help="extensions chargées").set_defaults(func=cmd_plugins)
     sub.add_parser("info", help="versions et emplacements").set_defaults(func=cmd_info)
+
+    pk = sub.add_parser("packs", help="packs optionnels : list, available, install, remove, enable, disable, build")
+    pk.add_argument("action", choices=["list", "available", "install", "remove", "enable", "disable", "build"])
+    pk.add_argument("target", nargs="?", default="")
+    pk.add_argument("--sha256", default=None, help="empreinte attendue (installation depuis un fichier)")
+    pk.add_argument("--out", default="dist/packs", help="dossier de sortie (build)")
+    pk.set_defaults(func=cmd_packs)
 
     sm = sub.add_parser("sim", help="calcule les études de simulation d'un projet")
     sm.add_argument("project")

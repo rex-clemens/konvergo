@@ -1,0 +1,6 @@
+id = "visserie-iso"
+name = "Visserie ISO (filetages, classes de qualité, calcul d'assemblage)"
+version = "1.0.0"
+requires_api = "0.1"
+description = "Pas ISO à gros pas, classes de qualité ISO 898-1, formules de vissage et commande « vis » de vérification."
+provides = ["formulas", "tables", "plugins"]

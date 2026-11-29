@@ -410,6 +410,9 @@ class StudyEditor(QWidget):
         if study.get("type") == "fluide":
             self._cfd_form(form, lay, result_text)
             return
+        if study.get("type") == "openfoam":
+            self._openfoam_form(form, lay, result_text)
+            return
         mesh = study.setdefault("mesh", {})
         size = QDoubleSpinBox()
         size.setRange(0, 1000)
@@ -498,6 +501,43 @@ class StudyEditor(QWidget):
                             "le fluide arrive de la gauche. Konvergo calcule l'écoulement laminaire 2D, la traînée et "
                             "le coefficient d'échange h, à reporter en « convection » dans une étude thermique. "
                             "Écoulement turbulent ou 3D : OpenFOAM (étape suivante)."))
+        run = QPushButton("Lancer le calcul (F9)")
+        run.clicked.connect(self.run_requested)
+        lay.addWidget(run)
+        if result_text:
+            res = QLabel(result_text)
+            res.setWordWrap(True)
+            res.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(res)
+        lay.addStretch(1)
+        self._loading = False
+
+    def _openfoam_form(self, form, lay, result_text: str) -> None:
+        from konvergo.openfoam import FLUIDS
+
+        st = self.study
+        fluid = QComboBox()
+        for key, f in FLUIDS.items():
+            fluid.addItem(f["label"], key)
+        fluid.setCurrentIndex(max(fluid.findData(st.get("fluid", "air")), 0))
+        fluid.currentIndexChanged.connect(lambda _i: self._set("fluid", fluid.currentData()))
+        form.addRow("Fluide", fluid)
+        for key, label, lo, hi, dec, suffix, default in (
+                ("velocity", "Vitesse d'entrée", 0.01, 300, 3, " m/s", 2.0),
+                ("iterations", "Itérations du solveur", 50, 20000, 0, "", 400),
+                ("refinement", "Niveau de raffinement près de la pièce", 0, 5, 0, "", 2)):
+            w = QDoubleSpinBox()
+            w.setRange(lo, hi)
+            w.setDecimals(dec)
+            w.setSuffix(suffix)
+            w.setValue(float(st.get(key, default)))
+            w.setKeyboardTracking(False)
+            w.valueChanged.connect(lambda v, k=key: self._set(k, float(v) if k == "velocity" else int(v)))
+            form.addRow(label, w)
+        lay.addLayout(form)
+        lay.addWidget(_help("Konvergo écrit un cas OpenFOAM complet (STL, blockMesh, snappyHexMesh, k-ω SST, "
+                            "coefficients d'effort, coupe à mi-hauteur) et le calcule dans WSL si OpenFOAM y est "
+                            "installé. Sinon, le cas reste prêt à lancer (./Allrun) sur un poste Linux."))
         run = QPushButton("Lancer le calcul (F9)")
         run.clicked.connect(self.run_requested)
         lay.addWidget(run)

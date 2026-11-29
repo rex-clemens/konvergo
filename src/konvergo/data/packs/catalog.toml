@@ -1,0 +1,31 @@
+# Catalogue des packs téléchargeables (vérifiés par SHA-256).
+
+[[pack]]
+id = "materiaux-en"
+name = "Matériaux EN (aciers, inox, aluminium, plastique)"
+version = "1.0.0"
+description = "S355, 42CrMo4, X2CrNi18-9 (304L), EN AW-7075 T6, POM-C : propriétés et conditions de coupe typiques."
+provides = ["library"]
+size_mb = 0.001
+url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/materiaux-en-1.0.0.kvpack"
+sha256 = "944d1b9af636f44d4e1b4ff4fcd293d645ecf7fa1a1bcfe06fd2f23f3a756b34"
+
+[[pack]]
+id = "openfoam"
+name = "OpenFOAM (CFD 3D turbulente) — installation dans WSL"
+version = "1.0.0"
+description = "Scripts d'installation d'Ubuntu (WSL) et d'OpenFOAM.org, utilisés par l'étude « Fluide 3D (OpenFOAM) »."
+provides = ["tools"]
+size_mb = 0.002
+url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/openfoam-1.0.0.kvpack"
+sha256 = "e78993e34ff6fc5d34d19d786cde8194fa3181cc7f134b94f65be890132afc20"
+
+[[pack]]
+id = "visserie-iso"
+name = "Visserie ISO (filetages, classes de qualité, calcul d'assemblage)"
+version = "1.0.0"
+description = "Pas ISO à gros pas, classes de qualité ISO 898-1, formules de vissage et commande « vis » de vérification."
+provides = ["formulas", "tables", "plugins"]
+size_mb = 0.003
+url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/visserie-iso-1.0.0.kvpack"
+sha256 = "b26c2bee7e8e7c5ecd17438624d5ab7a7e33a5fbab9e14905bb6b5fcb57b32a9"

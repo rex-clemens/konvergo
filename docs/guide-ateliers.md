@@ -135,3 +135,39 @@ vue 3D », puis sur les arêtes (elles passent en orange). Un nouveau clic retir
 Les arêtes sont mémorisées par leur point milieu : si une cote change beaucoup, Konvergo le
 signale et il faut les rechoisir. Ce problème de « nommage topologique » touche tous les
 modeleurs.
+
+
+## CFD 3D avec OpenFOAM
+Insertion > Simulation > **Étude fluide 3D (OpenFOAM)**. Konvergo écrit un cas OpenFOAM
+complet dans le dossier des résultats (`cas-openfoam`) :
+- la pièce en STL, en mètres ;
+- le domaine de calcul (blockMesh) et le maillage qui épouse la pièce (snappyHexMesh) ;
+- un écoulement turbulent stationnaire avec le modèle k-ω SST ;
+- les coefficients de traînée et de portance, et une coupe de vitesse à mi-hauteur.
+
+Si OpenFOAM est installé dans WSL, le calcul se lance et les résultats s'affichent (Cd, Cl,
+efforts, nuage de vitesse). Sinon, le cas reste prêt à calculer avec `./Allrun` sur n'importe
+quel poste Linux.
+
+**Installation** : pack « openfoam » (Outils > Packs), puis suivre son `LISEZMOI.md`
+(WSL, puis Ubuntu, puis OpenFOAM.org).
+
+**À valider** : le cas suit la syntaxe d'OpenFOAM.org 11 à 13, mais n'a pas encore été
+calculé en vrai. Première étape après installation : un cas de référence (sphère ou cylindre,
+Cd comparé aux corrélations, puis un cas ERCOFTAC).
+
+## Packs
+Outils > **Packs…** liste les packs installés et ceux du catalogue. Les actions possibles :
+installer ou mettre à jour (avec vérification de l'empreinte SHA-256), installer depuis un
+fichier `.kvpack`, activer ou désactiver, désinstaller. Un pack peut apporter :
+- des formules (`formulas/`) ;
+- des matériaux, outils et machines (`library/`) ;
+- des tables de données (`tables/`) ;
+- des extensions (`plugins/`) ;
+- des projets d'exemple (`examples/`) ;
+- des outils (`tools/`).
+
+Créer un pack : un dossier avec `pack.toml` (id, name, version, requires_api, description,
+provides), puis `konvergo packs build <dossier>`. Les packs privés (par exemple des tables
+normatives sous licence d'une entreprise) s'installent depuis un fichier, sans passer par le
+catalogue public.

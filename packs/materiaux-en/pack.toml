@@ -1,0 +1,6 @@
+id = "materiaux-en"
+name = "Matériaux EN (aciers, inox, aluminium, plastique)"
+version = "1.0.0"
+requires_api = "0.1"
+description = "S355, 42CrMo4, X2CrNi18-9 (304L), EN AW-7075 T6, POM-C : propriétés et conditions de coupe typiques."
+provides = ["library"]
