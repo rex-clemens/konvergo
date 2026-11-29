@@ -160,3 +160,53 @@ par d'autres. Ce sont des documents à rédiger et à versionner dans `docs/spec
 **Budget de départ** : quasi nul en passant par la BU. Ensuite, quelques normes clés achetées
 au fil des besoins. Enfin, un abonnement ou une licence quand une entreprise cliente le
 justifie.
+
+## 8. Spécial laboratoire « refroidissement des salles de serveurs »
+
+Le premier projet mené dans Konvergo (réduire l'énergie de refroidissement des serveurs d'IA)
+a ses propres références. Coûts : ordres de grandeur, à vérifier au moment de l'achat.
+
+### 8.1 Normes et lignes directrices du métier
+| Référence | Contenu | Accès | Usage dans le labo |
+|---|---|---|---|
+| ASHRAE TC 9.9, *Thermal Guidelines for Data Processing Environments* | Classes A1 à A4, plages de température et d'humidité à l'aspiration | Livre payant ; réduction avec l'adhésion étudiante ASHRAE | Plages A1 déjà codées ; ajouter A2-A4 |
+| ASHRAE, *Liquid Cooling Guidelines for Datacom Equipment Centers* | Refroidissement liquide (classes W) | Payant | Baies IA à refroidissement liquide |
+| ANSI/ASHRAE 90.4 | Performance énergétique des centres de données | Payant | Calcul énergétique de la climatisation |
+| EN 50600 (série), notamment 2-3 | Installations de centres de données ; maîtrise de l'environnement | AFNOR / Cobaz (BU) | Exigences de conception |
+| ISO/IEC 30134 (série) ; EN 50600-4-x | Indicateurs : PUE (30134-2), ERF, WUE, CUE… | AFNOR / Cobaz (BU) | Ajouter le PUE estimé aux résultats |
+| Directive (UE) 2023/1791, art. 12, et règlement délégué (UE) 2024/1364 | Déclaration obligatoire de la performance des centres de données de 500 kW et plus | Gratuit (EUR-Lex) | Argument de vente : aider les clients à déclarer et à progresser |
+| Code de conduite européen pour l'efficacité énergétique des centres de données (JRC) | Liste des bonnes pratiques, mise à jour chaque année | Gratuit | Liste des scénarios à simuler |
+| Herrlin, articles sur le RCI et le RTI (ASHRAE Transactions) | Définition des indices | Payant à l'unité ou via la BU | Indices déjà codés |
+| Open Compute Project (Advanced Cooling Solutions, spécifications de baies) | Spécifications ouvertes de baies et de refroidissement | Gratuit | Paramètres réalistes de baies IA |
+| Fiches des constructeurs de baies IA (puissance, débit d'air, liquide) | Données d'entrée réelles | Gratuit (documents publics) | Bibliothèque « baies » du labo |
+
+### 8.2 Données de validation (le plus important pour vendre)
+1. **Publications avec mesures** : chercher sur Google Scholar, via la BU,
+   « raised floor data center CFD experimental validation » ou « rack inlet temperature
+   measurements ». Garder les articles dont les mesures sont tabulées, et refaire leur cas dans Konvergo.
+2. **Mesures sur une vraie salle** : la salle serveurs de l'école ou d'une entreprise partenaire.
+   Avec des sondes de température aux faces avant et arrière des baies et un anémomètre sur les dalles,
+   on compare la simulation aux mesures. C'est la preuve la plus convaincante pour un client.
+3. **Cas OpenFOAM 3D** du même local, une fois OpenFOAM installé : comparaison 2D / 3D.
+
+### 8.3 Certifications : ce qui existe et ce qui compte
+- **Il n'existe pas de certification obligatoire pour un logiciel de simulation.** La crédibilité
+  vient du dossier de validation : cas de référence, écarts, limites, selon l'esprit d'ASME V&V 20
+  (voir § 3).
+- **Certifications d'installations** (pour les clients, pas pour Konvergo) : Uptime Institute
+  (Tiers), certifications EN 50600 par des organismes tiers. Le labo peut aider un client à les
+  préparer.
+- **Revue indépendante** : faire relire le dossier de validation par un laboratoire universitaire
+  (thermique ou énergétique). Un rapport cosigné vaut plus qu'un logo.
+- **Pour vendre** : « conçu dans Konvergo » + dossier de validation public + mesures sur site =
+  message vérifiable. Ne jamais annoncer d'économies sans calcul ni mesure à l'appui.
+
+### 8.4 Étapes du labo
+| # | Action | Critère |
+|---|---|---|
+| L1 | Demander l'accès Cobaz / AFNOR à la BU (EN 50600, ISO/IEC 30134) | Accès ouvert |
+| L2 | Adhésion étudiante ASHRAE, achat des *Thermal Guidelines* | Classes A1-A4 vérifiées dans le code |
+| L3 | Télécharger le code de conduite européen et le règlement 2024/1364 | Liste des scénarios du labo |
+| L4 | Trouver 2 articles avec mesures, refaire leurs cas | Écarts documentés |
+| L5 | Campagne de mesures dans une vraie salle | Rapport mesures / simulation |
+| L6 | Ajouter le PUE estimé et une bibliothèque de baies IA | Tests et sources citées |
