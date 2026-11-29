@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Scripts exécutés dans Linux (WSL) : fins de ligne LF obligatoires
+*.sh text eol=lf
+Allrun text eol=lf
