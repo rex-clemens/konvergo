@@ -172,6 +172,9 @@ def set_enabled(pack_id: str, enabled: bool) -> None:
         flag.write_text("désactivé par l'utilisateur\n", encoding="utf-8")
 
 
+_TEXT_SUFFIXES = {".toml", ".md", ".txt", ".py", ".sh", ".ps1", ".json", ".csv", ".step", ".stp"}
+
+
 def build(source: Path, out_dir: Path) -> tuple[Path, str]:
     """Construit un .kvpack à partir d'un dossier source (outil des développeurs de packs)."""
     source = Path(source)
@@ -188,7 +191,10 @@ def build(source: Path, out_dir: Path) -> tuple[Path, str]:
             if f.is_file() and "__pycache__" not in f.parts:
                 info_z = zipfile.ZipInfo(f.relative_to(source).as_posix(), date_time=(2026, 1, 1, 0, 0, 0))
                 info_z.compress_type = zipfile.ZIP_DEFLATED
-                zf.writestr(info_z, f.read_bytes())  # dates fixes : même source → même empreinte
+                data_f = f.read_bytes()
+                if f.suffix.lower() in _TEXT_SUFFIXES:  # fins de ligne LF : même empreinte sous Windows et Linux
+                    data_f = data_f.replace(bytes((13, 10)), bytes((10,)))  # CR LF -> LF
+                zf.writestr(info_z, data_f)  # dates fixes : même source → même empreinte
     data = buf.getvalue()
     out.write_bytes(data)
     return out, sha256_of(data)

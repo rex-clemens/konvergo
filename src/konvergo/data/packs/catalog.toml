@@ -18,7 +18,7 @@ description = "Scripts d'installation d'Ubuntu (WSL) et d'OpenFOAM.org, utilisé
 provides = ["tools"]
 size_mb = 0.003
 url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/openfoam-1.0.1.kvpack"
-sha256 = "70ea472b3979bf0b224f98c509ec71779c9208545955f23aaa647f8461e6b999"
+sha256 = "df0620d791a00fd89cf465fff0b751731460ee20268268f9d471a4847ca3200c"
 
 [[pack]]
 id = "visserie-iso"
