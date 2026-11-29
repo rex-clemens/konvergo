@@ -80,6 +80,10 @@ LABELS = {
     "RCI_HI_pct": "RCI haut (%, 100 = aucune surchauffe)", "RCI_LO_pct": "RCI bas (%, 100 = aucun surrefroidissement)",
     "RTI_pct": "RTI (%, 100 = idéal)", "bilan_energie_pct": "Écart du bilan d'énergie (%)",
     "T_air_max_C": "Air le plus chaud (°C)", "confinement": "Confinement", "temps_simule_s": "Temps simulé (s)",
+    "puissance_air_kW_par_m": "Puissance évacuée par l'air (kW par m)",
+    "puissance_liquide_kW_par_m": "Puissance évacuée par liquide (kW par m)",
+    "debit_eau_L_min_par_m": "Débit d'eau du circuit liquide (L/min par m)",
+    "T_chaleur_fatale_C": "Température de la chaleur fatale TWH (°C)", "classe_ashrae": "Classe ASHRAE",
 }
 
 
@@ -1405,6 +1409,13 @@ class MainWindow(QMainWindow):
         else:
             rows.append(f"Grille : {html.escape(str(mesh))}")
         rows += [f"<span style='color:#C42B1C'>⚠ {html.escape(w)}</span>" for w in meta.get("warnings", [])]
+        practices = meta.get("bonnes_pratiques", [])
+        if practices:
+            colors = {"ok": "#1E7B34", "à améliorer": "#C8780A", "info": "#5A6270"}
+            rows.append("<b>Bonnes pratiques (code de conduite européen, JRC 2025)</b>")
+            rows += [f"<span style='color:{colors.get(b['statut'], '#000')}'>■</span> <b>{html.escape(b['pratique'])} "
+                     f"{html.escape(b['titre'])}</b> ({html.escape(b['statut'])}) : {html.escape(b['detail'])}"
+                     for b in practices]
         return "<br>".join(rows)
 
     def _write_shape(self) -> Path | None:

@@ -77,6 +77,7 @@ Le cœur de Konvergo reste léger ; les contenus optionnels (matériaux, normes,
 5. [Plan de test avec les camarades](docs/05-tests-camarades.md)
 6. [Feuille de route](docs/06-feuille-de-route.md)
 7. [Plan d'acquisition des normes, conventions et spécifications](docs/plan-normes.md)
+8. [Laboratoire salles de serveurs : références (règlement UE, guide JRC, OCP)](docs/labo-references.md)
 
 Référence : [formules](docs/formules.md) · [extensions (API)](docs/extensions.md) ·
 [personnalisation](docs/personnalisation.md) · [glossaire](docs/glossaire.md) ·

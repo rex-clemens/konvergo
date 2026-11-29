@@ -430,10 +430,17 @@ ROOM_DEFAULTS = {
     "confinement": "aucun",       # "aucun", "allée froide", "allée chaude"
     "cellule": 0.05,              # m, taille des mailles
     "duree": 90.0,                # s simulées (régime établi atteint avant, en général)
+    "classe_ashrae": "A1",        # classe des serveurs (plage admissible)
+    "part_liquide": 0.0,          # part de la puissance évacuée par liquide (plaques froides, porte froide)
+    "T_eau_entree": 32.0,         # °C, eau du circuit liquide (classes ASHRAE W17 à W45)
+    "delta_T_eau": 10.0,          # K, échauffement de l'eau dans les baies
 }
 CONTAINMENTS = ("aucun", "allée froide", "allée chaude")
-ASHRAE_REC = (18.0, 27.0)     # ASHRAE TC 9.9, classe A1 : plage recommandée à l'aspiration des serveurs
-ASHRAE_ALLOW = (15.0, 32.0)   # plage admissible A1
+# ASHRAE TC 9.9 : plage recommandée commune à l'aspiration des serveurs, puis plages admissibles par classe
+ASHRAE_REC = (18.0, 27.0)
+ASHRAE_CLASSES = {"A1": (15.0, 32.0), "A2": (10.0, 35.0), "A3": (5.0, 40.0), "A4": (5.0, 45.0)}
+ASHRAE_ALLOW = ASHRAE_CLASSES["A1"]
+WATER = {"rho": 997.0, "cp": 4180.0}
 
 
 def _param(study: dict, key: str) -> float:
@@ -450,6 +457,10 @@ def room_layout(study: dict) -> dict:
     L, H = _param(study, "longueur_salle"), _param(study, "hauteur_salle")
     c, hb, d = _param(study, "largeur_allee_froide"), _param(study, "hauteur_baie"), _param(study, "profondeur_baie")
     wb, P = _param(study, "largeur_baie"), _param(study, "puissance_baie_kW") * 1000
+    f_liq = _param(study, "part_liquide")
+    if not 0 <= f_liq <= 0.95:
+        raise RoomError("La part évacuée par liquide doit être comprise entre 0 et 0,95 (il reste toujours de l'air).")
+    P_air = P * (1 - f_liq)
     dT, Ts = _param(study, "delta_T_serveurs"), _param(study, "T_soufflage")
     ratio, wr, h = _param(study, "taux_soufflage"), _param(study, "largeur_reprise"), _param(study, "cellule")
     conf = str(study.get("confinement", "aucun"))
@@ -478,9 +489,9 @@ def room_layout(study: dict) -> dict:
     rack_a[:jb, ia0:ia1] = True
     rack_b[:jb, ib0:ib1] = True
     rho, cp = AIR["rho"], AIR["cp"]
-    q_rack = P / (rho * cp * dT) / wb              # m³/s par mètre de rangée, pour une rangée
+    q_rack = P_air / (rho * cp * dT) / wb          # m³/s par mètre de rangée, pour une rangée (air seul)
     u_fan = q_rack / (jb * h)
-    fans = [Fan(rack_a, -u_fan, P / wb, "Rangée A"), Fan(rack_b, u_fan, P / wb, "Rangée B")]
+    fans = [Fan(rack_a, -u_fan, P_air / wb, "Rangée A"), Fan(rack_b, u_fan, P_air / wb, "Rangée B")]
     solid = np.zeros((ny, nx), dtype=bool)
     if conf == "allée froide":    # toit entre les deux rangées, une maille de fuite à chaque bout
         solid[jb, ia1 + 1:ib0 - 1] = True
@@ -497,8 +508,9 @@ def room_layout(study: dict) -> dict:
                 Opening("haut", ret_b, ret_b + nr, "reprise")]
     return {"nx": nx, "ny": ny, "h": h, "x": xs, "y": ys, "solid": solid, "fans": fans, "openings": openings,
             "racks": rack_a | rack_b, "front_a": ia1, "front_b": ib0 - 1, "back_a": ia0 - 1, "back_b": ib1,
-            "jb": jb, "q_rack": q_rack, "u_fan": u_fan, "v_in": v_in, "P_m": 2 * P / wb, "T_s": Ts, "dT": dT,
-            "conf": conf}
+            "jb": jb, "q_rack": q_rack, "u_fan": u_fan, "v_in": v_in, "P_m": 2 * P_air / wb, "T_s": Ts, "dT": dT,
+            "conf": conf, "P_it_m": 2 * P / wb, "P_liq_m": 2 * P * f_liq / wb, "f_liq": f_liq,
+            "P_baie": P, "ratio": ratio, "cold": (ia1, ib0), "hot_a": (0, ia0), "hot_b": (ib1, nx)}
 
 
 def run_server_room(study: dict, progress=None) -> dict:
@@ -520,7 +532,10 @@ def run_server_room(study: dict, progress=None) -> dict:
     inlet_b = T[:jb, lay["front_b"]]
     inlets = np.concatenate([inlet_a, inlet_b])
     lo, hi = ASHRAE_REC
-    lo_a, hi_a = ASHRAE_ALLOW
+    cls = str(study.get("classe_ashrae", "A1"))
+    if cls not in ASHRAE_CLASSES:
+        raise RoomError(f"Classe ASHRAE inconnue : {cls} (choix : {', '.join(ASHRAE_CLASSES)})")
+    lo_a, hi_a = ASHRAE_CLASSES[cls]
     rci_hi = 100 * (1 - np.maximum(inlets - hi, 0).sum() / (len(inlets) * (hi_a - hi)))
     rci_lo = 100 * (1 - np.maximum(lo - inlets, 0).sum() / (len(inlets) * (lo - lo_a)))
     # reprises : température moyenne pondérée par le débit sortant
@@ -538,18 +553,27 @@ def run_server_room(study: dict, progress=None) -> dict:
     rti = 100 * (T_ret - Ts) / lay["dT"]
     warnings = []
     if inlets.max() > hi:
-        warnings.append(f"Aspiration jusqu'à {inlets.max():.1f} °C : au-dessus de la plage recommandée ASHRAE A1 "
+        warnings.append(f"Aspiration jusqu'à {inlets.max():.1f} °C : au-dessus de la plage recommandée ASHRAE "
                         f"({lo:.0f}–{hi:.0f} °C) — recirculation d'air chaud.")
     if inlets.max() > hi_a:
-        warnings.append(f"Aspiration au-delà de la limite admissible A1 ({hi_a:.0f} °C) : risque pour le matériel.")
+        warnings.append(f"Aspiration au-delà de la limite admissible de la classe {cls} ({hi_a:.0f} °C) : "
+                        "risque pour le matériel.")
     if abs(balance) > 5:
         warnings.append(f"Bilan d'énergie écarté de {balance:.1f} % : régime pas établi "
                         "(augmente la durée) ou maillage trop grossier.")
     if flow.residual > 10 * tol:
         warnings.append(f"Régime pas tout à fait établi (résidu {flow.residual:.1e}) : augmente la durée.")
     air = ~lay["solid"]
+    p_pa = flow.p * rho
+    # circuit liquide : débit d'eau et température de la chaleur fatale (TWH du règlement 2024/1364)
+    T_w_in, dT_w = _param(study, "T_eau_entree"), _param(study, "delta_T_eau")
+    q_water = lay["P_liq_m"] / (WATER["rho"] * WATER["cp"] * dT_w) if dT_w > 0 else 0.0
+    twh = (T_w_in + dT_w) if lay["f_liq"] > 0 else T_ret
     summary = {
-        "puissance_IT_kW_par_m": lay["P_m"] / 1000,
+        "puissance_IT_kW_par_m": lay["P_it_m"] / 1000,
+        "puissance_air_kW_par_m": lay["P_m"] / 1000,
+        "puissance_liquide_kW_par_m": lay["P_liq_m"] / 1000,
+        "debit_eau_L_min_par_m": q_water * 60000,
         "debit_serveurs_m3_s_par_m": 2 * lay["q_rack"],
         "debit_souffle_m3_s_par_m": q_supply,
         "vitesse_soufflage_m_s": lay["v_in"],
@@ -563,14 +587,64 @@ def run_server_room(study: dict, progress=None) -> dict:
         "bilan_energie_pct": float(balance),
         "T_air_max_C": float(T[air].max()),
         "vitesse_max_m_s": float(speed[air].max()),
+        "T_chaleur_fatale_C": float(twh),
+        "classe_ashrae": cls,
         "confinement": lay["conf"],
         "maillage": f"{lay['nx']} × {lay['ny']} mailles de {h * 100:.0f} cm",
         "temps_simule_s": flow.t,
         "pas_de_temps": flow.steps,
     }
+    practices = best_practices(summary, lay, study)
     return {"x": lay["x"], "y": lay["y"], "solid": lay["solid"], "racks": lay["racks"], "vitesse": speed,
-            "pression": flow.p * rho, "temperature": np.where(air, T, Ts), "u": uc, "v": vc,
-            "aspiration_A": inlet_a, "aspiration_B": inlet_b, "summary": summary, "warnings": warnings}
+            "pression": p_pa, "temperature": np.where(air, T, Ts), "u": uc, "v": vc,
+            "aspiration_A": inlet_a, "aspiration_B": inlet_b, "summary": summary, "warnings": warnings,
+            "bonnes_pratiques": practices}
+
+
+def best_practices(summary: dict, lay: dict, study: dict) -> list[dict]:
+    """Lecture des résultats au regard du guide des bonnes pratiques du code de conduite européen
+    (JRC, édition 2025) : numéro de pratique, statut (« ok », « à améliorer », « info ») et explication."""
+    out = []
+
+    def add(code, title, status, text):
+        out.append({"pratique": code, "titre": title, "statut": status, "detail": text})
+
+    add("5.1.1", "Allées chaudes et froides", "ok", "Disposition en allées chaudes et froides modélisée.")
+    rci = summary["RCI_HI_pct"]
+    if lay["conf"] == "aucun":
+        add("5.1.2", "Confinement de l'air chaud ou froid", "à améliorer" if rci < 100 else "info",
+            f"Pas de confinement (RCI haut {rci:.0f} %). Compare avec une étude « allée froide » ou « allée chaude ».")
+    else:
+        add("5.1.2", "Confinement de l'air chaud ou froid", "ok", f"Confinement {lay['conf']} (RCI haut {rci:.0f} %).")
+    ratio, rti = lay["ratio"], summary["RTI_pct"]
+    if ratio < 1.0:
+        add("5.1.12", "Léger excès de soufflage", "à améliorer",
+            f"Soufflage à {ratio:.0%} du besoin des serveurs : l'air chaud recircule (RTI {rti:.0f} %).")
+    elif ratio > 1.15:
+        add("5.1.12", "Léger excès de soufflage", "à améliorer",
+            f"Soufflage à {ratio:.0%} du besoin : air froid gaspillé qui contourne les baies (RTI {rti:.0f} %) "
+            "et énergie de ventilation perdue.")
+    else:
+        add("5.1.12", "Léger excès de soufflage", "ok", f"Soufflage à {ratio:.0%} du besoin des serveurs (RTI {rti:.0f} %).")
+    margin = ASHRAE_REC[1] - summary["T_aspiration_max_C"]
+    if margin > 3.0:
+        add("5.3.1", "Relever la température d'admission", "à améliorer",
+            f"Aspiration maxi {summary['T_aspiration_max_C']:.1f} °C : marge de {margin:.1f} K sous 27 °C. "
+            f"Essayer un soufflage plus chaud d'environ {margin - 2:.0f} K (2 K de marge gardés) réduirait le "
+            "travail des groupes froids : à confirmer par une nouvelle étude.")
+    else:
+        add("5.3.1", "Relever la température d'admission", "ok", "Aspiration déjà proche de la limite recommandée.")
+    if lay["P_baie"] >= 30000 and lay["f_liq"] == 0:
+        add("5.6.1", "Refroidissement liquide direct", "à améliorer",
+            f"{lay['P_baie'] / 1000:.0f} kW par baie refroidis par air seul : étudier le liquide (part liquide > 0).")
+    elif lay["f_liq"] > 0:
+        add("5.6.1", "Refroidissement liquide direct", "ok",
+            f"{lay['f_liq']:.0%} de la puissance évacuée par liquide ({summary['debit_eau_L_min_par_m']:.0f} L/min "
+            "par mètre de rangée).")
+    add("5.7", "Réutilisation de la chaleur fatale", "info",
+        f"Chaleur disponible à environ {summary['T_chaleur_fatale_C']:.0f} °C ; au-dessous de l'usage visé, une pompe "
+        "à chaleur peut la relever (pratique 5.7.2).")
+    return out
 
 
 def save_room(res: dict, folder) -> None:
@@ -583,7 +657,8 @@ def save_room(res: dict, folder) -> None:
                         racks=res["racks"], vitesse=res["vitesse"], pression=res["pression"],
                         temperature=res["temperature"], u=res["u"], v=res["v"])
     meta = {"study": res.get("study", {}), "summary": res["summary"], "warnings": res.get("warnings", []),
-            "converged": not any("établi" in w for w in res.get("warnings", [])), "kind": "salle"}
+            "converged": not any("établi" in w for w in res.get("warnings", [])), "kind": "salle",
+            "bonnes_pratiques": res.get("bonnes_pratiques", [])}
     (folder / "resultat.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
 

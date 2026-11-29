@@ -114,3 +114,40 @@ def test_project_study_and_cli(tmp_path, session, capsys):
     assert main(["sim", str(tmp_path / "p")]) == 0
     assert "RCI_HI_pct" in capsys.readouterr().out
     assert (tmp_path / "p" / "out" / "simulation" / "etude-1" / "resultat_cfd.npz").exists()
+
+
+# ------------------------------------------------------------------ références (JRC, règlement 2024/1364, OCP)
+def test_liquid_cooling_share():
+    st = {**COARSE, "puissance_baie_kW": 40.0, "part_liquide": 0.75, "T_eau_entree": 32.0, "delta_T_eau": 10.0}
+    res = room.run_server_room(st)
+    s = res["summary"]
+    lay = room.room_layout(st)
+    assert s["puissance_liquide_kW_par_m"] == pytest.approx(0.75 * s["puissance_IT_kW_par_m"])
+    assert s["puissance_air_kW_par_m"] == pytest.approx(0.25 * s["puissance_IT_kW_par_m"])
+    # Q = ṁ·cp·ΔT côté eau
+    q = s["puissance_liquide_kW_par_m"] * 1000 / (room.WATER["rho"] * room.WATER["cp"] * 10.0)
+    assert s["debit_eau_L_min_par_m"] == pytest.approx(q * 60000)
+    assert s["T_chaleur_fatale_C"] == pytest.approx(42.0)
+    assert lay["q_rack"] == pytest.approx(room.room_layout({**st, "part_liquide": 0.0})["q_rack"] / 4)
+    assert abs(s["bilan_energie_pct"]) < 2.0  # bilan sur la part évacuée par l'air
+    assert any(b["pratique"] == "5.6.1" and b["statut"] == "ok" for b in res["bonnes_pratiques"])
+
+
+def test_best_practices_flag_problems(under_supplied, well_supplied):
+    bad = {b["pratique"]: b for b in under_supplied["bonnes_pratiques"]}
+    assert bad["5.1.12"]["statut"] == "à améliorer" and "recircule" in bad["5.1.12"]["detail"]
+    good = {b["pratique"]: b for b in well_supplied["bonnes_pratiques"]}
+    assert good["5.1.12"]["statut"] == "à améliorer" and "contourne" in good["5.1.12"]["detail"]  # 130 % : trop
+    assert good["5.3.1"]["statut"] == "à améliorer"  # air à 18 °C : marge pour relever le soufflage
+    hot = room.run_server_room({**COARSE, "puissance_baie_kW": 40.0})
+    assert {b["pratique"]: b for b in hot["bonnes_pratiques"]}["5.6.1"]["statut"] == "à améliorer"
+
+
+def test_ashrae_class_changes_allowable_limit(under_supplied):
+    a1 = under_supplied["summary"]
+    a4 = room.run_server_room({**COARSE, "taux_soufflage": 0.8, "classe_ashrae": "A4"})["summary"]
+    assert a4["RCI_HI_pct"] > a1["RCI_HI_pct"]  # même salle, limite admissible plus haute
+    with pytest.raises(room.RoomError, match="Classe ASHRAE"):
+        room.run_server_room({**COARSE, "classe_ashrae": "Z9"})
+    with pytest.raises(room.RoomError, match="liquide"):
+        room.room_layout({**COARSE, "part_liquide": 1.0})

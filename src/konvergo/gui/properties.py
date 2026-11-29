@@ -517,7 +517,7 @@ class StudyEditor(QWidget):
         self._loading = False
 
     def _room_form(self, form, lay, result_text: str) -> None:
-        from konvergo.room import CONTAINMENTS, ROOM_DEFAULTS
+        from konvergo.room import ASHRAE_CLASSES, CONTAINMENTS, ROOM_DEFAULTS
 
         st = self.study
         conf = QComboBox()
@@ -525,11 +525,20 @@ class StudyEditor(QWidget):
         conf.setCurrentText(str(st.get("confinement", "aucun")))
         conf.currentTextChanged.connect(lambda t: self._set("confinement", t))
         form.addRow("Confinement", conf)
+        cls = QComboBox()
+        for key, (lo, hi) in ASHRAE_CLASSES.items():
+            cls.addItem(f"{key} (admissible {lo:.0f} à {hi:.0f} °C)", key)
+        cls.setCurrentIndex(max(cls.findData(str(st.get("classe_ashrae", "A1"))), 0))
+        cls.currentIndexChanged.connect(lambda _i: self._set("classe_ashrae", cls.currentData()))
+        form.addRow("Classe ASHRAE des serveurs", cls)
         for key, label, lo, hi, dec, suffix in (
                 ("puissance_baie_kW", "Puissance par baie", 0, 300, 1, " kW"),
                 ("delta_T_serveurs", "Échauffement dans les serveurs", 1, 40, 1, " K"),
                 ("T_soufflage", "Température de soufflage", 5, 35, 1, " °C"),
                 ("taux_soufflage", "Débit soufflé / débit serveurs", 0.3, 3, 2, ""),
+                ("part_liquide", "Part évacuée par liquide (0 à 0,95)", 0, 0.95, 2, ""),
+                ("T_eau_entree", "Eau du circuit liquide, entrée", 5, 60, 1, " °C"),
+                ("delta_T_eau", "Échauffement de l'eau", 1, 30, 1, " K"),
                 ("longueur_salle", "Largeur de la coupe de salle", 3, 40, 2, " m"),
                 ("hauteur_salle", "Hauteur sous plafond", 2, 10, 2, " m"),
                 ("largeur_allee_froide", "Largeur de l'allée froide", 0.6, 5, 2, " m"),
