@@ -192,8 +192,10 @@ class Viewer3D(QWidget):
         self._redraw()
 
     def set_field(self, nodes, tris, values, label: str, unit: str, displacement=None, scale: float = 0.0,
-                  lathe: bool = False) -> None:
+                  lathe: bool = False, overlay: list | None = None) -> None:
+        """overlay : [(polyligne N×3, couleur RGBA, épaisseur), …] dessinées par-dessus (lignes de courant…)."""
         self.mode, self._lathe = "result", lathe
+        self._overlay = overlay or []
         pts = nodes + (displacement * scale if displacement is not None and scale else 0)
         self._field = (pts, tris, values, label, unit, nodes)
         self._redraw()
@@ -301,6 +303,10 @@ class Viewer3D(QWidget):
         vmin, vmax = float(np.min(values)), float(np.max(values))
         self._add(gl.GLMeshItem(vertexes=v, faces=tris, vertexColors=colormap(values, vmin, vmax),
                                 smooth=True, glOptions="opaque"))
+        for line, color, width in getattr(self, "_overlay", []):
+            if len(line) > 1:
+                seg = np.repeat(self._map(np.asarray(line, dtype=float)), 2, axis=0)[1:-1]
+                self._add(gl.GLLinePlotItem(pos=seg, color=color, width=width, mode="lines", antialias=True))
         self._show_legend(label, unit, vmin, vmax)
         return [v]
 
@@ -443,6 +449,8 @@ class Viewer3D(QWidget):
 
         self.gl.setCameraPosition(pos=Vector(*self._center), distance=self._extent * 1.25,
                                   elevation=elevation, azimuth=azimuth)
+        if self.legend.isVisible() and self.gl.width() > 0:  # décale la vue pour que la légende ne cache rien
+            self.gl.pan((self.legend.width() + 20) / 2, 0, 0, relative="view")  # pan « view » : en pixels
 
     def view_iso(self) -> None:
         self._cam(28, -55)

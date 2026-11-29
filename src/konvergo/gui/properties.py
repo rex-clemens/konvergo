@@ -172,7 +172,8 @@ class FeatureEditor(QWidget):
             b.setFixedWidth(28)
 
             def browse(_=False, ed=w):
-                path, _ = QFileDialog.getOpenFileName(self, "Fichier STEP", "", "STEP (*.step *.stp)")
+                from konvergo.cad import CAD_FILTER
+                path, _ = QFileDialog.getOpenFileName(self, "Fichier CAO", "", CAD_FILTER)
                 if path:
                     ed.setText(path)
 
@@ -413,6 +414,9 @@ class StudyEditor(QWidget):
         if study.get("type") == "openfoam":
             self._openfoam_form(form, lay, result_text)
             return
+        if study.get("type") == "salle":
+            self._room_form(form, lay, result_text)
+            return
         mesh = study.setdefault("mesh", {})
         size = QDoubleSpinBox()
         size.setRange(0, 1000)
@@ -501,6 +505,53 @@ class StudyEditor(QWidget):
                             "le fluide arrive de la gauche. Konvergo calcule l'écoulement laminaire 2D, la traînée et "
                             "le coefficient d'échange h, à reporter en « convection » dans une étude thermique. "
                             "Écoulement turbulent ou 3D : OpenFOAM (étape suivante)."))
+        run = QPushButton("Lancer le calcul (F9)")
+        run.clicked.connect(self.run_requested)
+        lay.addWidget(run)
+        if result_text:
+            res = QLabel(result_text)
+            res.setWordWrap(True)
+            res.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            lay.addWidget(res)
+        lay.addStretch(1)
+        self._loading = False
+
+    def _room_form(self, form, lay, result_text: str) -> None:
+        from konvergo.room import CONTAINMENTS, ROOM_DEFAULTS
+
+        st = self.study
+        conf = QComboBox()
+        conf.addItems(list(CONTAINMENTS))
+        conf.setCurrentText(str(st.get("confinement", "aucun")))
+        conf.currentTextChanged.connect(lambda t: self._set("confinement", t))
+        form.addRow("Confinement", conf)
+        for key, label, lo, hi, dec, suffix in (
+                ("puissance_baie_kW", "Puissance par baie", 0, 300, 1, " kW"),
+                ("delta_T_serveurs", "Échauffement dans les serveurs", 1, 40, 1, " K"),
+                ("T_soufflage", "Température de soufflage", 5, 35, 1, " °C"),
+                ("taux_soufflage", "Débit soufflé / débit serveurs", 0.3, 3, 2, ""),
+                ("longueur_salle", "Largeur de la coupe de salle", 3, 40, 2, " m"),
+                ("hauteur_salle", "Hauteur sous plafond", 2, 10, 2, " m"),
+                ("largeur_allee_froide", "Largeur de l'allée froide", 0.6, 5, 2, " m"),
+                ("hauteur_baie", "Hauteur des baies", 0.5, 3, 2, " m"),
+                ("profondeur_baie", "Profondeur des baies", 0.4, 2, 2, " m"),
+                ("largeur_baie", "Largeur d'une baie", 0.3, 1.2, 2, " m"),
+                ("largeur_reprise", "Largeur des reprises au plafond", 0.1, 3, 2, " m"),
+                ("cellule", "Taille des mailles", 0.02, 0.3, 3, " m"),
+                ("duree", "Durée simulée maximale", 10, 1200, 0, " s")):
+            w = QDoubleSpinBox()
+            w.setRange(lo, hi)
+            w.setDecimals(dec)
+            w.setSuffix(suffix)
+            w.setValue(float(st.get(key, ROOM_DEFAULTS[key])))
+            w.setKeyboardTracking(False)
+            w.valueChanged.connect(lambda v, k=key: self._set(k, float(v)))
+            form.addRow(label, w)
+        lay.addLayout(form)
+        lay.addWidget(_help("Coupe transversale d'une salle : allée froide au centre (soufflage par le faux plancher), "
+                            "une rangée de baies de chaque côté, allées chaudes et reprises au plafond. Résultats "
+                            "par mètre de rangée : températures d'aspiration (ASHRAE A1), indices RCI et RTI, bilan "
+                            "d'énergie. Pour comparer deux aménagements, duplique l'étude et change un paramètre."))
         run = QPushButton("Lancer le calcul (F9)")
         run.clicked.connect(self.run_requested)
         lay.addWidget(run)

@@ -272,3 +272,22 @@ def test_milling_from_the_methods_workbench(app, session):
     assert win.mill_result is not None and win.mill_result.simulation.ok, win.mill_result.simulation.errors
     assert win.gamme_table.rowCount() >= 4 and "G83" in win.program_text.toPlainText()
     assert win.viewer._paths  # trajectoires affichées sur la pièce
+
+
+def test_server_room_study_from_the_window(app, session, part_project):
+    win = MainWindow(session)
+    win.open_path(part_project.path)
+    win.new_study("salle")
+    st = win.project.studies[-1]
+    assert st["type"] == "salle" and st["confinement"] == "aucun"
+    st.update({"cellule": 0.15, "duree": 30, "taux_soufflage": 0.8})
+    idx = len(win.project.studies) - 1
+    win.tree.setCurrentItem(win._find_item(("study", idx)))
+    win.run_selected_study()  # sans pièce : l'étude de salle n'en a pas besoin
+    win.wait_worker()
+    assert idx in win.sim_results
+    assert win.viewer.mode == "result"
+    overlay = win.viewer._overlay
+    assert len(overlay) > 10  # lignes de courant + contours des baies
+    text = win.sim_text.toPlainText()
+    assert "RCI haut" in text and "ASHRAE" in text

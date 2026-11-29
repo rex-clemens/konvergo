@@ -32,12 +32,14 @@ from konvergo.sim.mesh import Mesh, mesh_step
 STUDY_TYPES = {"statique": "Statique linéaire (contraintes, déplacements)",
                "thermique": "Thermique stationnaire (conduction, convection)",
                "fluide": "Fluide 2D laminaire autour de la pièce (vitesse, pression, échange thermique h)",
-               "openfoam": "Fluide 3D turbulent avec OpenFOAM (traînée, portance, coupe de vitesse)"}
+               "openfoam": "Fluide 3D turbulent avec OpenFOAM (traînée, portance, coupe de vitesse)",
+               "salle": "Salle de serveurs 2D : refroidissement des baies (ASHRAE, RCI, RTI, bilan d'énergie)"}
 LOAD_KINDS = {
     "statique": {"encastrement": [], "force": ["fx", "fy", "fz"], "pression": ["p"]},
     "thermique": {"temperature": ["T"], "convection": ["h", "T_inf"], "flux": ["q"]},
     "fluide": {},
     "openfoam": {},
+    "salle": {},
 }
 LOAD_HELP = {
     "encastrement": "bloque les 3 déplacements",

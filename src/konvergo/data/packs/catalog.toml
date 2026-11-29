@@ -13,12 +13,12 @@ sha256 = "944d1b9af636f44d4e1b4ff4fcd293d645ecf7fa1a1bcfe06fd2f23f3a756b34"
 [[pack]]
 id = "openfoam"
 name = "OpenFOAM (CFD 3D turbulente) — installation dans WSL"
-version = "1.0.0"
+version = "1.0.1"
 description = "Scripts d'installation d'Ubuntu (WSL) et d'OpenFOAM.org, utilisés par l'étude « Fluide 3D (OpenFOAM) »."
 provides = ["tools"]
-size_mb = 0.002
-url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/openfoam-1.0.0.kvpack"
-sha256 = "e78993e34ff6fc5d34d19d786cde8194fa3181cc7f134b94f65be890132afc20"
+size_mb = 0.003
+url = "https://github.com/rex-clemens/konvergo/releases/download/packs-v1/openfoam-1.0.1.kvpack"
+sha256 = "70ea472b3979bf0b224f98c509ec71779c9208545955f23aaa647f8461e6b999"
 
 [[pack]]
 id = "visserie-iso"

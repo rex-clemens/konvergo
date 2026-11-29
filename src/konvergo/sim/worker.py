@@ -29,6 +29,14 @@ def run_job(job_path: Path) -> int:
             return 0
         if job["study"].get("type") == "openfoam":
             return _run_openfoam(job, say)
+        if job["study"].get("type") == "salle":
+            from konvergo.room import run_server_room, save_room
+
+            res = run_server_room(job["study"], say)
+            res["study"] = job["study"]
+            save_room(res, Path(job["out"]))
+            print("DONE", flush=True)
+            return 0
         if job["study"].get("type") == "fluide":
             from konvergo.cfd import run_cfd_study, save_cfd
 

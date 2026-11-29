@@ -263,6 +263,12 @@ def run_project_study(project: Project, session: Session, index: int, progress=N
     from konvergo.cad import write_step
     from konvergo.sim.study import StudyError, run_study
 
+    if project.studies[index].get("type") == "salle":  # étude de local : pas besoin de la pièce
+        from konvergo.room import run_server_room
+
+        res = run_server_room(project.studies[index], progress)
+        res["study"] = project.studies[index]
+        return res
     shape = project_shape(project)
     if shape is None:
         raise StudyError("La pièce est vide : rien à simuler.")

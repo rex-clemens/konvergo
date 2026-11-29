@@ -202,13 +202,17 @@ def cmd_sim(args) -> int:
             print(f"  ERREUR : {exc}")
             code = 1
             continue
-        if isinstance(res, dict):  # étude fluide
+        if isinstance(res, dict):  # étude fluide ou salle
             from konvergo.cfd import save_cfd
+            from konvergo.room import save_room
 
             for key, val in res["summary"].items():
                 print(f"  {key} = {val}")
+            for w in res.get("warnings", []):
+                print(f"  ! {w}")
             if project.path is not None:
-                save_cfd(res, project.out_dir / "simulation" / f"etude-{i + 1}")
+                saver = save_room if st.get("type") == "salle" else save_cfd
+                saver(res, project.out_dir / "simulation" / f"etude-{i + 1}")
             continue
         for key, val in res.summary.items():
             if key not in ("convergence", "maillage"):
@@ -271,6 +275,35 @@ def cmd_packs(args) -> int:
         return 2
 
 
+def cmd_archive(args) -> int:
+    from konvergo import archive
+
+    try:
+        if args.action == "pack":
+            out = archive.pack_project(Path(args.target), Path(args.out) if args.out else None, args.results)
+            print(f"Archive écrite : {out} ({out.stat().st_size / 1024:.0f} Ko)")
+        elif args.action == "inspect":
+            c = archive.inspect(Path(args.target))
+            if c.kind == "projet":
+                print(f"Projet « {c.project_name} »" + (f" (dans {c.root})" if c.root else ""))
+            else:
+                print(f"{len(c.cad_files)} fichier(s) CAO")
+                for n in c.cad_files:
+                    print(f"  {n}")
+        else:  # open
+            dest = Path(args.out or Path(args.target).stem)
+            c = archive.inspect(Path(args.target))
+            if c.kind == "projet":
+                print(f"Projet extrait dans {archive.extract_project(Path(args.target), dest)}")
+            else:
+                for f in archive.extract_cad(Path(args.target), dest):
+                    print(f"  {f}")
+    except archive.ArchiveError as exc:
+        print(f"Erreur : {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_gui(args) -> int:
     from konvergo.gui.app import main as gui_main
 
@@ -311,6 +344,13 @@ def build_parser() -> argparse.ArgumentParser:
     pk.add_argument("--sha256", default=None, help="empreinte attendue (installation depuis un fichier)")
     pk.add_argument("--out", default="dist/packs", help="dossier de sortie (build)")
     pk.set_defaults(func=cmd_packs)
+
+    ar = sub.add_parser("archive", help="archives : pack (projet -> .kvz), inspect, open (extraire)")
+    ar.add_argument("action", choices=["pack", "inspect", "open"])
+    ar.add_argument("target", help="dossier de projet (pack) ou archive (inspect, open)")
+    ar.add_argument("-o", "--out", help="archive à écrire (pack) ou dossier de destination (open)")
+    ar.add_argument("--results", action="store_true", help="inclure le dossier out/ (pack)")
+    ar.set_defaults(func=cmd_archive)
 
     sm = sub.add_parser("sim", help="calcule les études de simulation d'un projet")
     sm.add_argument("project")

@@ -53,13 +53,13 @@ installateur (si Inno Setup est installé). Détails : [docs/build-windows.md](d
 
 | Module | Disponible | Prochaine étape |
 |---|---|---|
-| Conception | **Modeleur 3D par fonctions** (paramètres, bloc, cylindre, extrusion, révolution, perçage, congé, chanfrein, import STEP), **esquisseur graphique**, arêtes choisies à la souris ; **pièces de tournage** (tronçons, gorges, perçage, filetage) ; export STEP vérifié | Contraintes d'esquisse, assemblages |
+| Conception | **Modeleur 3D par fonctions** (paramètres, bloc, cylindre, extrusion, révolution, perçage, congé, chanfrein, import STEP, IGES, BREP, STL et .zip), **esquisseur graphique**, arêtes choisies à la souris ; **pièces de tournage** (tronçons, gorges, perçage, filetage) ; export STEP vérifié | Contraintes d'esquisse, assemblages |
 | Bureau d'études | Tolérances ISO 286 (f, g, h, js / IT5-11), **onglet Preuves** : tes vérifications reliées à tes cotes | Mise en plan PDF/DXF, nomenclature |
 | Méthodes | Tournage (dressage, perçage, ébauche, finition, gorges, filetage G76, tronçonnage) et **fraisage 2,5 axes** (surfaçage, ébauche par niveaux, finition, perçage G83) ; temps, coûts ; programmes ISO vérifiés par simulation | Arcs, G96/G41, reprises, fraisage multi-phases, contrat de phase |
 | Métrologie | — | Plan de contrôle, mesures, scan vs CAO |
-| Simulation | **Éléments finis** statiques et thermiques (T10, validés), maillage Gmsh avec **amélioration automatique** ; **CFD 2D** laminaire validée (Poiseuille, Ghia, Nusselt) donnant h pour la thermique ; **CFD 3D turbulente avec OpenFOAM** (cas généré automatiquement, calcul dans WSL) ; **mouvement** (bielle-manivelle, quadrilatère), animation, courbes, vidéo GIF | CFD 3D turbulente (OpenFOAM), dynamique multicorps |
+| Simulation | **Éléments finis** statiques et thermiques (T10, validés), maillage Gmsh avec **amélioration automatique** ; **CFD 2D** laminaire validée (Poiseuille, Ghia, Nusselt) donnant h pour la thermique ; **CFD 3D turbulente avec OpenFOAM** (cas généré automatiquement, calcul dans WSL) ; **salle de serveurs** (convection mixte validée de Vahl Davis, baies, allées chaudes/froides, confinement, indicateurs ASHRAE, RCI, RTI, bilan d'énergie, lignes de courant) ; **mouvement** (bielle-manivelle, quadrilatère), animation, courbes, vidéo GIF | Salle 3D (OpenFOAM « buoyant »), dynamique multicorps |
 | Studio | Photos haute définition (jusqu'à 4K, fond transparent ou dégradé) | Rendu réaliste |
-| Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
+| Socle | Écran d'accueil et projets récents, recalcul automatique, projets JSON versionnables, **archives de projet .kvz**, 18 formules testées, bibliothèque personnelle (matériaux créés dans l'interface), extensions, installateur Windows | Paramètres, unités |
 
 ⚠️ **Sécurité** : un programme généré doit être simulé sur la commande et validé par une
 personne qualifiée avant tout usinage.

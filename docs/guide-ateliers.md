@@ -80,6 +80,56 @@ Limites : 2D, laminaire (Reynolds < 2 000 : au-delà, Konvergo refuse le calcul)
 **ordres de grandeur** (h, traînée). Pour la CFD 3D turbulente : OpenFOAM (étape suivante ;
 WSL n'est pas installé sur ce PC : `wsl --install` en administrateur, puis redémarrage).
 
+## Salle de serveurs (refroidissement des baies)
+
+Simulation > **Étude salle de serveurs** (aucune pièce nécessaire). Konvergo calcule la coupe
+transversale d'une salle : allée froide au centre (soufflage par le faux plancher), une rangée de baies de
+chaque côté, allées chaudes et reprises au plafond. Résultats par mètre de rangée.
+
+| Paramètre | Rôle |
+|---|---|
+| Puissance par baie, échauffement dans les serveurs | Donnent le débit d'air aspiré par les serveurs : Q = P / (ρ·cp·ΔT) |
+| Température de soufflage, débit soufflé / débit serveurs | Réglage de la climatisation (taux > 1 : excédent qui contourne les baies ; < 1 : recirculation) |
+| Confinement | aucun, allée froide (toit au-dessus de l'allée), allée chaude (cloisons jusqu'au plafond) |
+| Géométrie, taille des mailles, durée | Dimensions de la salle ; 5 à 6 cm de maille pour un résultat net |
+
+**Indicateurs** :
+- températures d'aspiration des serveurs, comparées à la plage recommandée **ASHRAE A1 (18–27 °C)** ;
+- **RCI** (Rack Cooling Index, Herrlin) haut et bas : 100 % = aucune aspiration hors plage, ≥ 96 % = bon ;
+- **RTI** (Return Temperature Index) : 100 % idéal ; < 100 % air soufflé gaspillé (contournement),
+  > 100 % recirculation d'air chaud ;
+- **bilan d'énergie** : la puissance des baies doit se retrouver dans l'échauffement de l'air repris
+  (contrôle de chaque calcul, alerte au-delà de 5 %).
+
+Affichage : champ de température, de vitesse ou de pression, **lignes de courant** et contours des baies.
+Pour comparer deux aménagements, duplique l'étude et change un seul paramètre ; en Python,
+`konvergo.room.compare(etude, "confinement", ["aucun", "allée froide", "allée chaude"])` donne le tableau.
+
+**Méthode** : Navier-Stokes 2D avec flottabilité de Boussinesq, débits des ventilateurs imposés dans les
+baies, puissance électrique en source de chaleur, turbulence de Chen et Xu (1998, modèle conçu pour l'air
+intérieur). **Validation** : cavité chauffée de de Vahl Davis (Nu = 1,120 pour 1,118 à Ra = 10³ ; 2,260
+pour 2,243 à Ra = 10⁴), bilan d'énergie à mieux que 0,5 %.
+
+**Limites** : coupe 2D (pas d'effets de bout de rangée ni de fuites réelles des confinements), turbulence
+algébrique : fiable pour comparer des aménagements et voir les tendances, pas pour certifier une salle.
+Étape suivante : le même cas en 3D avec OpenFOAM (solveur « buoyant »), à valider dès qu'OpenFOAM est
+installé dans WSL.
+
+## Imports et archives
+
+- **Fichier > Importer un fichier CAO** (Ctrl+I) : STEP, IGES, BREP, STL (les surfaces IGES et les
+  maillages STL étanches sont cousus en solides), ou un **.zip** de fichiers CAO (choix du fichier). Le
+  fichier est copié dans le dossier `imports/` du projet.
+- **Fichier > Exporter l'archive du projet (.kvz)** : un seul fichier avec le projet, ses imports et son
+  historique (résultats en option), pour l'envoyer ou le sauvegarder. Même projet = même archive.
+- **Fichier > Ouvrir une archive** : .kvz ou .zip contenant un projet (même dans un sous-dossier),
+  extrait dans le dossier choisi.
+- En ligne de commande : `konvergo archive pack <projet>`, `konvergo archive inspect <archive>`,
+  `konvergo archive open <archive> -o <dossier>`.
+
+Les archives sont contrôlées avant extraction : chemins absolus ou « .. » refusés, taille et nombre de
+fichiers plafonnés, compression anormale refusée.
+
 ## Méthodes : fraisage 2,5 axes (pièces prismatiques)
 Atelier Méthodes > **Gamme de fraisage** (F6). Konvergo propose :
 1. **surfaçage** du dessus du brut (boîte englobante + 3 mm, + 2 mm en hauteur) ;

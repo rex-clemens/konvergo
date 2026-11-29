@@ -1,0 +1,95 @@
+{
+  "format_version": 1,
+  "kind": "part",
+  "name": "Salle de serveurs (exemple)",
+  "notes": "Laboratoire de refroidissement : une baie 42U modélisée (600 × 1200 × 2000 mm) et trois études de salle à comparer (sans confinement, allée froide confinée, allée chaude confinée). Change la puissance par baie (IA : 30 à 100 kW) et le débit soufflé, puis compare RCI, RTI et températures d'aspiration.",
+  "material": "S235",
+  "machine": "tour-2axes-generique",
+  "quantity": 1,
+  "model": {
+    "params": {
+      "largeur": "600",
+      "profondeur": "1200",
+      "hauteur": "2000",
+      "tole": "2"
+    },
+    "features": [
+      {
+        "type": "box",
+        "name": "Baie 42U",
+        "params": {
+          "length": "largeur",
+          "width": "profondeur",
+          "height": "hauteur"
+        }
+      },
+      {
+        "type": "box",
+        "name": "Volume utile",
+        "params": {
+          "length": "largeur - 2*tole",
+          "width": "profondeur + 2",
+          "height": "hauteur - 2*tole",
+          "z": "tole",
+          "op": "enlèvement"
+        }
+      }
+    ]
+  },
+  "studies": [
+    {
+      "name": "Salle 20 kW/baie — aucun",
+      "type": "salle",
+      "longueur_salle": 7.2,
+      "hauteur_salle": 3.0,
+      "largeur_allee_froide": 1.2,
+      "hauteur_baie": 2.0,
+      "profondeur_baie": 1.2,
+      "largeur_baie": 0.6,
+      "puissance_baie_kW": 20.0,
+      "delta_T_serveurs": 12.0,
+      "T_soufflage": 18.0,
+      "taux_soufflage": 1.0,
+      "largeur_reprise": 0.6,
+      "confinement": "aucun",
+      "cellule": 0.06,
+      "duree": 90.0
+    },
+    {
+      "name": "Salle 20 kW/baie — allée froide",
+      "type": "salle",
+      "longueur_salle": 7.2,
+      "hauteur_salle": 3.0,
+      "largeur_allee_froide": 1.2,
+      "hauteur_baie": 2.0,
+      "profondeur_baie": 1.2,
+      "largeur_baie": 0.6,
+      "puissance_baie_kW": 20.0,
+      "delta_T_serveurs": 12.0,
+      "T_soufflage": 18.0,
+      "taux_soufflage": 1.0,
+      "largeur_reprise": 0.6,
+      "confinement": "allée froide",
+      "cellule": 0.06,
+      "duree": 90.0
+    },
+    {
+      "name": "Salle 20 kW/baie — allée chaude",
+      "type": "salle",
+      "longueur_salle": 7.2,
+      "hauteur_salle": 3.0,
+      "largeur_allee_froide": 1.2,
+      "hauteur_baie": 2.0,
+      "profondeur_baie": 1.2,
+      "largeur_baie": 0.6,
+      "puissance_baie_kW": 20.0,
+      "delta_T_serveurs": 12.0,
+      "T_soufflage": 18.0,
+      "taux_soufflage": 1.0,
+      "largeur_reprise": 0.6,
+      "confinement": "allée chaude",
+      "cellule": 0.06,
+      "duree": 90.0
+    }
+  ]
+}

@@ -98,6 +98,92 @@ def read_step(path: Path):
     return reader.OneShape()
 
 
+# Formats d'échange lus par Konvergo (extension -> description)
+CAD_FORMATS = {
+    ".step": "STEP", ".stp": "STEP", ".iges": "IGES", ".igs": "IGES",
+    ".brep": "BREP OpenCASCADE", ".brp": "BREP OpenCASCADE", ".stl": "STL (maillage)",
+}
+CAD_FILTER = "Fichiers CAO (*.step *.stp *.iges *.igs *.brep *.brp *.stl)"
+
+
+def _read_iges(path: Path):
+    from OCP.IFSelect import IFSelect_ReturnStatus
+    from OCP.IGESControl import IGESControl_Reader
+
+    reader = IGESControl_Reader()
+    if reader.ReadFile(str(path)) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise OSError(f"Lecture IGES impossible : {path}")
+    reader.TransferRoots()
+    shape = reader.OneShape()
+    return _solidify(shape)
+
+
+def _read_brep(path: Path):
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepTools import BRepTools
+    from OCP.TopoDS import TopoDS_Shape
+
+    shape = TopoDS_Shape()
+    if not BRepTools.Read_s(shape, str(path), BRep_Builder()) or shape.IsNull():
+        raise OSError(f"Lecture BREP impossible : {path}")
+    return shape
+
+
+def _read_stl(path: Path):
+    """STL : facettes cousues en coque, puis solide fermé si le maillage est étanche (unité : mm)."""
+    from OCP.StlAPI import StlAPI_Reader
+    from OCP.TopoDS import TopoDS_Shape
+
+    shape = TopoDS_Shape()
+    if not StlAPI_Reader().Read(shape, str(path)) or shape.IsNull():
+        raise OSError(f"Lecture STL impossible : {path}")
+    return _solidify(shape, sew=True)
+
+
+def _solidify(shape, sew: bool = False):
+    """Coud les faces libres et ferme les coques en solides (IGES et STL arrivent souvent en surfaces)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid, BRepBuilderAPI_Sewing
+    from OCP.TopAbs import TopAbs_SHELL, TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    if TopExp_Explorer(shape, TopAbs_SOLID).More():
+        return shape
+    if sew or not TopExp_Explorer(shape, TopAbs_SHELL).More():
+        sewing = BRepBuilderAPI_Sewing(1e-3)
+        sewing.Add(shape)
+        sewing.Perform()
+        shape = sewing.SewedShape()
+    exp = TopExp_Explorer(shape, TopAbs_SHELL)
+    if not exp.More():
+        return shape
+    mk = BRepBuilderAPI_MakeSolid()
+    while exp.More():
+        mk.Add(TopoDS.Shell(exp.Current()))
+        exp.Next()
+    if not mk.IsDone():
+        return shape
+    solid = mk.Shape()
+    if volume(solid) < 0:  # coque orientée vers l'intérieur
+        solid.Reverse()
+    return solid if is_valid(solid) else shape
+
+
+def read_cad(path: Path):
+    """Lit un fichier CAO selon son extension (voir CAD_FORMATS)."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in CAD_FORMATS:
+        raise OSError(f"Format non pris en charge : {path.name} (formats : STEP, IGES, BREP, STL)")
+    _quiet_kernel()
+    reader = {"STEP": read_step, "IGES": _read_iges, "BREP OpenCASCADE": _read_brep,
+              "STL (maillage)": _read_stl}[CAD_FORMATS[suffix]]
+    shape = reader(path)
+    if shape is None or shape.IsNull():
+        raise OSError(f"Aucune géométrie dans {path.name}")
+    return shape
+
+
 def tessellate(shape, deflection: float = 0.05, angle: float = 0.3):
     """Maillage d'affichage d'un solide B-rep.
 

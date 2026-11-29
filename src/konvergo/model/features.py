@@ -483,7 +483,7 @@ def build_chamfer(ctx, body, p):
 
 
 def build_import(ctx, body, p):
-    from konvergo.cad import read_step
+    from konvergo.cad import read_cad
 
     path = Path(str(p["file"]).strip())
     if not path.is_absolute() and ctx.base_dir is not None:
@@ -491,7 +491,7 @@ def build_import(ctx, body, p):
     if not path.exists():
         raise FeatureError(f"Fichier introuvable : {path}")
     try:
-        shape = read_step(path)
+        shape = read_cad(path)
     except OSError as exc:
         raise FeatureError(str(exc)) from exc
     return combine(body, shape, p["op"])
@@ -540,9 +540,10 @@ FEATURE_TYPES: dict[str, FeatureType] = {t.key: t for t in [
         Field("distance", "Distance", "expr", "1"), Field("edges", "Arêtes", "choice", "face du dessus", EDGE_SELECTORS),
         Field("picked", "Arêtes choisies (milieux x,y,z)", "edges", "", help="Rempli par la sélection à la souris."),
     ], build_chamfer),
-    FeatureType("import_step", "Corps importé (STEP)", [
-        Field("file", "Fichier STEP", "file", ""), _OP,
-    ], build_import, "Importe une pièce STEP (FreeCAD, SolidWorks…) ; le chemin peut être relatif au projet."),
+    FeatureType("import_step", "Corps importé", [
+        Field("file", "Fichier CAO", "file", ""), _OP,
+    ], build_import, "Importe une pièce STEP, IGES, BREP ou STL (FreeCAD, SolidWorks, CATIA…) ; "
+                     "le chemin peut être relatif au projet."),
 ]}
 
 

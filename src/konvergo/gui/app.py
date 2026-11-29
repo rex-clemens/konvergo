@@ -48,7 +48,8 @@ from konvergo.turning.part import AxialHole, Groove, Section, Thread
 from konvergo.turning.planner import PlanError
 
 EXAMPLES = {"arbre-etage": "Arbre étagé (tournage)", "axe-filete": "Axe fileté, percé, gorge (tournage)",
-            "platine": "Platine de fixation (modeleur 3D)"}
+            "platine": "Platine de fixation (modeleur 3D)",
+            "salle-serveurs": "Salle de serveurs : refroidissement des baies (laboratoire)"}
 MAX_RECENT = 8
 WORKBENCHES = [("conception", "Conception", "design"), ("methodes", "Méthodes", "gamme"),
                ("maillage", "Maillage", "mesh"), ("simulation", "Simulation", "sim"),
@@ -71,6 +72,14 @@ LABELS = {
     "obliquite_max_deg": "Obliquité maxi de la bielle (°)", "periode_s": "Période (s)",
     "debattement_balancier_deg": "Débattement du balancier (°)", "transmission_min_deg": "Angle de transmission mini (°)",
     "transmission_max_deg": "Angle de transmission maxi (°)", "grashof": "Type (Grashof)",
+    "puissance_IT_kW_par_m": "Puissance informatique (kW par m de rangée)",
+    "debit_serveurs_m3_s_par_m": "Débit aspiré par les serveurs (m³/s par m)",
+    "debit_souffle_m3_s_par_m": "Débit soufflé (m³/s par m)", "vitesse_soufflage_m_s": "Vitesse au soufflage (m/s)",
+    "T_soufflage_C": "Température de soufflage (°C)", "T_aspiration_max_C": "Aspiration des serveurs, maxi (°C)",
+    "T_aspiration_moy_C": "Aspiration des serveurs, moyenne (°C)", "T_reprise_C": "Température de reprise (°C)",
+    "RCI_HI_pct": "RCI haut (%, 100 = aucune surchauffe)", "RCI_LO_pct": "RCI bas (%, 100 = aucun surrefroidissement)",
+    "RTI_pct": "RTI (%, 100 = idéal)", "bilan_energie_pct": "Écart du bilan d'énergie (%)",
+    "T_air_max_C": "Air le plus chaud (°C)", "confinement": "Confinement", "temps_simule_s": "Temps simulé (s)",
 }
 
 
@@ -186,7 +195,12 @@ class MainWindow(QMainWindow):
           "Enregistrer le projet et écrire les résultats (STEP, gamme, programme)")
         A("saveas", "Enregistrer &sous…", self.save_project_as, QKeySequence.SaveAs)
         A("close", "&Fermer", self.close_project, QKeySequence.Close)
-        A("import", "&Importer un STEP…", self.import_step, None, "import", "Ajouter une pièce STEP au modèle")
+        A("import", "&Importer un fichier CAO…", self.import_step, "Ctrl+I", "import",
+          "Ajouter une pièce STEP, IGES, BREP, STL (ou un .zip de fichiers CAO) au modèle")
+        A("archive_open", "Ouvrir une &archive…", self.open_archive, None, "archive",
+          "Ouvrir une archive de projet (.kvz) ou un .zip de fichiers CAO")
+        A("archive_save", "Exporter l'archive du &projet (.kvz)…", self.export_archive, None, "archive",
+          "Un seul fichier avec le projet, ses imports et son historique, pour l'envoyer ou le sauvegarder")
         A("export", "E&xporter en STEP…", self.export_step, None, None, "Exporter la pièce au format STEP")
         A("outdir", "Ouvrir le dossier des &résultats", self.open_out_dir)
         A("quit", "&Quitter", self.close, QKeySequence.Quit)
@@ -228,11 +242,13 @@ class MainWindow(QMainWindow):
           "Nouvelle étude statique (contraintes, déplacements)")
         A("study:thermique", "Étude &thermique", lambda: self.new_study("thermique"), None, "sim",
           "Nouvelle étude thermique (conduction, convection)")
-        A("study:fluide", "Étude &fluide (CFD 2D)", lambda: self.new_study("fluide"), None, "sim",
+        A("study:fluide", "Étude &fluide (CFD 2D)", lambda: self.new_study("fluide"), None, "cfd",
           "Écoulement autour de la pièce : vitesse, pression, coefficient d'échange h")
-        A("study:openfoam", "Étude fluide &3D (OpenFOAM)", lambda: self.new_study("openfoam"), None, "sim",
+        A("study:salle", "Étude &salle de serveurs", lambda: self.new_study("salle"), None, "server",
+          "Refroidissement d'une salle de serveurs : allées chaudes et froides, baies, soufflage, reprise")
+        A("study:openfoam", "Étude fluide &3D (OpenFOAM)", lambda: self.new_study("openfoam"), None, "cfd",
           "Écoulement 3D turbulent autour de la pièce, calculé par OpenFOAM")
-        A("packs", "&Packs…", self.show_packs, None, "material", "Installer, activer ou retirer des packs")
+        A("packs", "&Packs…", self.show_packs, None, "archive", "Installer, activer ou retirer des packs")
         A("run", "&Calculer", self.run_selected_study, "F9", "run", "Lancer le calcul de l'étude sélectionnée")
         A("mesh_now", "&Mailler", self.mesh_now, None, "mesh", "Mailler la pièce (aperçu)")
         A("milling", "Gamme de &fraisage", self.run_milling, "F6", "gamme",
@@ -271,6 +287,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addActions([a["import"], a["export"], a["outdir"]])
         m.addSeparator()
+        m.addActions([a["archive_open"], a["archive_save"]])
+        m.addSeparator()
         m.addAction(a["quit"])
 
         m = mb.addMenu("&Édition")
@@ -294,7 +312,8 @@ class MainWindow(QMainWindow):
         sub = m.addMenu(icon("turning"), "Tournage")
         sub.addActions(self.turning_menu_actions)
         sub = m.addMenu(icon("sim"), "Simulation")
-        sub.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["study:openfoam"], a["run"]])
+        sub.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"], a["study:openfoam"],
+                        a["study:salle"], a["run"]])
         sub = m.addMenu(icon("motion"), "Mouvement")
         sub.addActions([a["mech:bielle-manivelle"], a["mech:quadrilatere"], a["play"], a["gif"]])
         m = mb.addMenu("A&teliers")
@@ -359,7 +378,7 @@ class MainWindow(QMainWindow):
             self.insert_tb.addAction(a["mesh_now"])
         elif wb == "simulation":
             self.insert_tb.addActions([a["study:statique"], a["study:thermique"], a["study:fluide"],
-                                       a["study:openfoam"], a["run"]])
+                                       a["study:openfoam"], a["study:salle"], a["run"]])
             self.insert_tb.addSeparator()
             self.insert_tb.addWidget(QLabel(" Champ : "))
             self.insert_tb.addWidget(self.field_box)
@@ -540,7 +559,7 @@ class MainWindow(QMainWindow):
             act.setEnabled(has and not is_part)
         self.actions_["milling"].setEnabled(is_part)
         self.mill_result = None
-        for key in ("study:statique", "study:thermique", "study:fluide", "study:openfoam", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
+        for key in ("study:statique", "study:thermique", "study:fluide", "study:openfoam", "study:salle", "run", "mesh_now", "mech:bielle-manivelle", "mech:quadrilatere",
                     "play", "gif", "photo", "version_save", "versions"):
             self.actions_[key].setEnabled(has)
         for key, _, _ in WORKBENCHES:
@@ -1180,7 +1199,7 @@ class MainWindow(QMainWindow):
             key = {"Pression (fluide)": "pression", "Température": "temperature"}.get(name, "vitesse")
             label, unit = {"pression": ("Pression", "Pa"), "temperature": ("Température", "°C"),
                            "vitesse": ("Vitesse", "m/s")}[key]
-            self.viewer.set_field(nodes, tris, data[key].ravel(), label, unit)
+            self.viewer.set_field(nodes, tris, data[key].ravel(), label, unit, overlay=self._flow_overlay(data))
             if reframe:
                 self.viewer.view_top()
             return
@@ -1289,6 +1308,16 @@ class MainWindow(QMainWindow):
             self._fill_insert_toolbar()
             self._after_structure_change(("study", len(self.project.studies) - 1))
             return
+        if kind == "salle":
+            from konvergo.room import ROOM_DEFAULTS
+
+            n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
+            self.project.studies.append({"name": f"Salle de serveurs {n}", "type": "salle", **ROOM_DEFAULTS})
+            self.workbench = "simulation"
+            self.actions_["wb:simulation"].setChecked(True)
+            self._fill_insert_toolbar()
+            self._after_structure_change(("study", len(self.project.studies) - 1))
+            return
         if kind == "fluide":
             n = sum(1 for s in self.project.studies if s.get("type") == kind) + 1
             self.project.studies.append({"name": f"Fluide {n}", "type": "fluide", "fluid": "air", "velocity": 0.5,
@@ -1311,6 +1340,35 @@ class MainWindow(QMainWindow):
         self._fill_insert_toolbar()
         self._after_structure_change(("study", len(self.project.studies) - 1))
 
+    @staticmethod
+    def _flow_overlay(data) -> list:
+        """Lignes de courant (gris foncé) et contours des baies (noir) au-dessus du champ, en mm."""
+        import numpy as np
+
+        if "u" not in data.files:
+            return []
+        from konvergo.room import streamlines
+
+        x, y = data["x"], data["y"]
+        out = []
+        for line in streamlines(x, y, data["u"], data["v"], data["solid"]):
+            out.append((np.column_stack([line * 1000, np.full(len(line), 1.0)]), (0.12, 0.14, 0.18, 0.85), 1.2))
+        h = float(x[1] - x[0]) * 1000
+        if "racks" in data.files:
+            from scipy.ndimage import find_objects, label as nd_label
+
+            lab, _n = nd_label(data["racks"])
+            for sl in find_objects(lab):
+                j0, j1, i0, i1 = sl[0].start, sl[0].stop, sl[1].start, sl[1].stop
+                xa, xb, ya, yb = i0 * h, i1 * h, j0 * h, j1 * h
+                out.append((np.array([[xa, ya, 2], [xb, ya, 2], [xb, yb, 2], [xa, yb, 2], [xa, ya, 2]]),
+                            (0.0, 0.0, 0.0, 1.0), 2.5))
+        J, I = np.nonzero(data["solid"])
+        for j, i in zip(J, I):  # cloisons de confinement
+            out.append((np.array([[i * h, j * h, 2], [(i + 1) * h, j * h, 2], [(i + 1) * h, (j + 1) * h, 2],
+                                  [i * h, (j + 1) * h, 2], [i * h, j * h, 2]]), (0.25, 0.25, 0.25, 1.0), 1.5))
+        return out
+
     def _study_edited(self) -> None:
         idx = self._current_study()
         if idx is not None:
@@ -1332,6 +1390,11 @@ class MainWindow(QMainWindow):
         sm = meta["summary"]
         rows = [f"{html.escape(label(k))} : <b>{fmt_value(v)}</b>" for k, v in sm.items()
                 if k not in ("convergence", "maillage", "effort_applique_N", "reaction_N") and v is not None]
+        if meta.get("kind") == "salle":
+            rows.append("<i>Coupe 2D par mètre de rangée, turbulence Chen-Xu : idéal pour comparer des "
+                        "aménagements (confinement, débit, température de soufflage). Recommandé ASHRAE A1 : "
+                        "18–27 °C à l'aspiration ; RCI ≥ 96 % = bon ; RTI &lt; 100 % = air soufflé qui contourne "
+                        "les baies, &gt; 100 % = recirculation d'air chaud.</i>")
         if meta.get("kind") == "fluide":
             rows.append("<i>CFD 2D laminaire : valeurs indicatives (h, traînée) ; reporte h en « convection » dans "
                         "une étude thermique.</i>")
@@ -1412,9 +1475,12 @@ class MainWindow(QMainWindow):
         if idx is None:
             QMessageBox.information(self, "Konvergo", "Crée d'abord une étude (Insertion > Simulation).")
             return
-        step = self._write_shape()
-        if step is None:
-            return
+        if self.project.studies[idx].get("type") == "salle":
+            step = ""  # étude de local : la pièce n'intervient pas
+        else:
+            step = self._write_shape()
+            if step is None:
+                return
         out = (self.project.out_dir if self.project.path else self._tmp) / "simulation" / f"etude-{idx + 1}"
         job = {"step": str(step), "study": self.project.studies[idx], "out": str(out),
                "material": self.session.library.material(self.project.material)}
@@ -1801,11 +1867,19 @@ class MainWindow(QMainWindow):
 
     def import_step(self) -> None:
         if self.project is None or self.project.kind != "part":
+            QMessageBox.information(self, "Konvergo", "Ouvre ou crée d'abord un projet de pièce (Fichier > Nouveau).")
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Importer un fichier STEP", "", "STEP (*.step *.stp)")
-        if not path:
-            return
-        src = Path(path)
+        from konvergo.cad import CAD_FILTER
+
+        path, _ = QFileDialog.getOpenFileName(self, "Importer un fichier CAO", "",
+                                              f"{CAD_FILTER};;Archive de fichiers CAO (*.zip)")
+        if path:
+            if path.lower().endswith(".zip"):
+                self._import_cad_archive(Path(path))
+            else:
+                self._import_cad_file(Path(path))
+
+    def _import_cad_file(self, src: Path) -> None:
         file_ref = str(src)
         if self.project.path is not None:  # copie dans le projet : il reste autonome et versionnable
             dest_dir = self.project.path / "imports"
@@ -1815,6 +1889,109 @@ class MainWindow(QMainWindow):
                 shutil.copy2(src, dest)
             file_ref = f"imports/{src.name}"
         self.insert_feature("import_step", {"file": file_ref})
+
+    def _import_cad_archive(self, path: Path) -> None:
+        import tempfile
+
+        from konvergo import archive
+
+        try:
+            content = archive.inspect(path)
+            if content.kind == "projet":
+                self._open_project_archive(path, content)
+                return
+            if content.kind != "cao":
+                raise archive.ArchiveError("Aucun fichier CAO (STEP, IGES, BREP, STL) dans cette archive.")
+            names = content.cad_files
+            if len(names) > 1:
+                from PySide6.QtWidgets import QInputDialog
+
+                choice, ok = QInputDialog.getItem(self, "Importer depuis l'archive",
+                                                  f"{len(names)} fichiers CAO. Lequel importer ?",
+                                                  ["(tous)"] + names, 0, False)
+                if not ok:
+                    return
+                if choice != "(tous)":
+                    names = [choice]
+            base = self.project.path / "imports" / path.stem if self.project.path else Path(tempfile.mkdtemp())
+            files = archive.extract_cad(path, base)
+            keep = {n.replace("\\", "/") for n in names}
+            for f in files:
+                rel = f.relative_to(base.resolve()).as_posix()
+                if rel not in keep:
+                    continue
+                ref = f"imports/{path.stem}/{rel}" if self.project.path else str(f)
+                self.insert_feature("import_step", {"file": ref})
+        except archive.ArchiveError as exc:
+            QMessageBox.warning(self, "Konvergo", str(exc))
+
+    def open_archive(self) -> None:
+        from konvergo import archive
+
+        path, _ = QFileDialog.getOpenFileName(self, "Ouvrir une archive", "",
+                                              "Archives Konvergo et zip (*.kvz *.zip)")
+        if not path:
+            return
+        try:
+            content = archive.inspect(Path(path))
+        except archive.ArchiveError as exc:
+            QMessageBox.warning(self, "Konvergo", str(exc))
+            return
+        if content.kind == "projet":
+            self._open_project_archive(Path(path), content)
+        elif content.kind == "cao":
+            if self.project is None or self.project.kind != "part":
+                QMessageBox.information(self, "Konvergo", "Cette archive contient des fichiers CAO : ouvre ou crée "
+                                        "d'abord un projet de pièce, puis importe-les.")
+                return
+            self._import_cad_archive(Path(path))
+        else:
+            QMessageBox.warning(self, "Konvergo", "Cette archive ne contient ni projet Konvergo ni fichier CAO.")
+
+    def _open_project_archive(self, path: Path, content) -> None:
+        from konvergo import archive
+
+        if not self._confirm_discard():
+            return
+        parent = QFileDialog.getExistingDirectory(self, "Dossier où extraire le projet")
+        if not parent:
+            return
+        dest = Path(parent) / path.stem
+        n = 2
+        while dest.exists():
+            dest = Path(parent) / f"{path.stem} ({n})"
+            n += 1
+        try:
+            archive.extract_project(path, dest)
+            project = Project.load(dest)
+        except (archive.ArchiveError, ProjectError) as exc:
+            QMessageBox.warning(self, "Konvergo", str(exc))
+            return
+        remember_project(project.path)
+        self._set_project(project)
+        self.statusBar().showMessage(f"Projet extrait dans {dest}", 8000)
+
+    def export_archive(self) -> None:
+        from konvergo import archive
+
+        if self.project is None:
+            return
+        if self.project.path is None or self.dirty:
+            if not self.save_project():
+                return
+        path, _ = QFileDialog.getSaveFileName(self, "Exporter l'archive du projet",
+                                              str(self.project.path.parent / f"{self.project.path.name}.kvz"),
+                                              "Archive Konvergo (*.kvz)")
+        if not path:
+            return
+        with_results = QMessageBox.question(self, "Konvergo", "Inclure les résultats calculés (dossier out/) ?\n"
+                                            "Non : archive plus légère, les résultats se recalculent.") == QMessageBox.Yes
+        try:
+            out = archive.pack_project(self.project.path, Path(path), with_results)
+        except archive.ArchiveError as exc:
+            QMessageBox.warning(self, "Konvergo", str(exc))
+            return
+        self.statusBar().showMessage(f"Archive écrite : {out} ({out.stat().st_size / 1024:.0f} Ko)", 8000)
 
     def export_step(self) -> None:
         if self.project is None:
